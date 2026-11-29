@@ -11,7 +11,7 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
   const textColor = isDarkMode ? "#F3F4F6" : "#111827";
   const bodyCss = centered
     ? `display:flex;justify-content:center;align-items:center;min-height:100%;`
-    : `width:100%;`;
+    : `width:100%;height:auto;`;
 
   const heightScript = autoHeight
     ? `
@@ -19,10 +19,9 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
       var lastH = 0;
       function sendHeight() {
         var root = document.getElementById('ad-root');
-        var h = Math.max(
-          root ? Math.ceil(root.scrollHeight) : 0,
-          document.body ? Math.ceil(document.body.scrollHeight) : 0
-        );
+        if (!root) return;
+        var rect = root.getBoundingClientRect();
+        var h = Math.ceil(Math.max(root.scrollHeight || 0, root.offsetHeight || 0, rect ? rect.height : 0));
         if (h > 40 && Math.abs(h - lastH) > 4 && window.ReactNativeWebView) {
           lastH = h;
           window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'height', height: h }));
@@ -32,7 +31,6 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
       if (typeof ResizeObserver !== 'undefined') {
         try {
           var ro = new ResizeObserver(sendHeight);
-          ro.observe(document.body);
           var r = document.getElementById('ad-root');
           if (r) ro.observe(r);
         } catch (e) {}
@@ -40,7 +38,8 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
       if (typeof MutationObserver !== 'undefined') {
         try {
           var mo = new MutationObserver(sendHeight);
-          mo.observe(document.body, { childList: true, subtree: true, attributes: true });
+          var r2 = document.getElementById('ad-root');
+          if (r2) mo.observe(r2, { childList: true, subtree: true, attributes: true });
         } catch (e) {}
       }
       var ticks = 0;
@@ -73,7 +72,7 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
     body { ${bodyCss} }
     #ad-root {
       width: 100%;
-      ${centered ? "display:flex;justify-content:center;align-items:center;" : ""}
+      ${centered ? "display:flex;justify-content:center;align-items:center;" : "display:block;overflow:hidden;"}
     }
     img { max-width: 100%; height: auto; }
     a { color: inherit; text-decoration: none; }
@@ -108,15 +107,19 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
 
 /**
  * Lazily renders an HTML/script ad creative (e.g. Adsterra 300x250 or Native
- * Banner) inside a WebView only once `isVisible` becomes true. Intercepts ad
- * clicks and opens destinations in the in-app browser instead of trapping the
- * user inside the small ad frame.
+ * Banner) inside a WebView only once `isVisible` becomes true.
+ *
+ * When `virtualWidth` is larger than `width`, the WebView is laid out at
+ * `virtualWidth` (so responsive ad scripts like Adsterra's 4-column native
+ * banner stay in their compact horizontal desktop row instead of stacking into
+ * giant vertical cards) and scaled down cleanly via RN `transform: [{ scale }]`.
  */
 const AdHtmlView = React.memo(
   ({
     htmlCode,
     isVisible = false,
     width,
+    virtualWidth,
     height = 250,
     autoHeight = false,
     minHeight = 140,
@@ -202,13 +205,18 @@ const AdHtmlView = React.memo(
       [openAdDestination]
     );
 
-    const resolvedHeight = autoHeight ? measuredHeight : height;
+    const unscaledHeight = autoHeight ? measuredHeight : height;
+    const numericWidth = typeof width === "number" && width > 0 ? width : null;
+    const useVirtualScale = Boolean(virtualWidth && numericWidth && virtualWidth > numericWidth);
+    const scale = useVirtualScale ? numericWidth / virtualWidth : 1;
+    const visualHeight = Math.max(40, Math.round(unscaledHeight * scale));
+
     const containerStyle = [
       styles.container,
       {
         width: width ?? "100%",
-        height: resolvedHeight,
-        backgroundColor: isDarkMode ? "#1A1B20" : "#F5F6F8",
+        height: visualHeight,
+        backgroundColor: loaded ? "transparent" : isDarkMode ? "#1A1B20" : "#F5F6F8",
       },
       style,
     ];
@@ -221,31 +229,51 @@ const AdHtmlView = React.memo(
       );
     }
 
+    const webViewElement = (
+      <WebView
+        originWhitelist={["*"]}
+        source={{ html, baseUrl: AD_BASE_URL }}
+        style={[styles.webview, { opacity: loaded ? 1 : 0 }]}
+        javaScriptEnabled
+        domStorageEnabled
+        thirdPartyCookiesEnabled
+        sharedCookiesEnabled
+        mixedContentMode="compatibility"
+        allowsInlineMediaPlayback
+        scrollEnabled={false}
+        nestedScrollEnabled={false}
+        bounces={false}
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        setSupportMultipleWindows={false}
+        onMessage={handleMessage}
+        onOpenWindow={handleOpenWindow}
+        onShouldStartLoadWithRequest={handleShouldStartLoad}
+        onLoadEnd={() => setLoaded(true)}
+      />
+    );
+
     return (
       <View style={containerStyle}>
         {!loaded && <MediaShimmer />}
-        <WebView
-          originWhitelist={["*"]}
-          source={{ html, baseUrl: AD_BASE_URL }}
-          style={[styles.webview, { opacity: loaded ? 1 : 0 }]}
-          javaScriptEnabled
-          domStorageEnabled
-          thirdPartyCookiesEnabled
-          sharedCookiesEnabled
-          mixedContentMode="compatibility"
-          allowsInlineMediaPlayback
-          scrollEnabled={false}
-          nestedScrollEnabled={false}
-          bounces={false}
-          overScrollMode="never"
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-          setSupportMultipleWindows={false}
-          onMessage={handleMessage}
-          onOpenWindow={handleOpenWindow}
-          onShouldStartLoadWithRequest={handleShouldStartLoad}
-          onLoadEnd={() => setLoaded(true)}
-        />
+        {useVirtualScale ? (
+          <View
+            style={{
+              width: virtualWidth,
+              height: unscaledHeight,
+              transform: [
+                { translateX: -(virtualWidth * (1 - scale)) / 2 },
+                { translateY: -(unscaledHeight * (1 - scale)) / 2 },
+                { scale },
+              ],
+            }}
+          >
+            {webViewElement}
+          </View>
+        ) : (
+          webViewElement
+        )}
       </View>
     );
   }

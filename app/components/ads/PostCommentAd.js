@@ -29,7 +29,10 @@ import {
 const ADS_CONTACT_URL = "https://chuyenbienhoa.com/ads";
 const AUTO_PLAY_MS = 5000;
 const CARD_HORIZONTAL_MARGIN = 15;
-const CARD_PADDING = 12;
+const CARD_PADDING = 10;
+// Render the native banner at desktop width (~760px) so Adsterra lays out its
+// 4-column horizontal row, then scale down to fit the phone width cleanly.
+const NATIVE_AD_VIRTUAL_WIDTH = 760;
 
 const DEFAULT_COMMENT_SLIDE = {
   id: null,
@@ -203,7 +206,7 @@ const PostCommentAd = React.memo(
     }
 
     const isCarousel = slides.length > 1;
-    const imageHeight = Math.round(innerWidth / 2);
+    const imageHeight = Math.round(innerWidth / 2.7);
 
     const renderSlide = (slide, index) => {
       const isHtml = Boolean(slide.html_code && !slide.image_url);
@@ -214,10 +217,11 @@ const PostCommentAd = React.memo(
               htmlCode={slide.html_code}
               isVisible={isVisible && (!isCarousel || index === activeIndex)}
               width={innerWidth}
-              height={210}
+              virtualWidth={NATIVE_AD_VIRTUAL_WIDTH}
+              height={220}
               autoHeight
               minHeight={140}
-              maxHeight={560}
+              maxHeight={460}
               onAdClick={() => {
                 if (slide.id) trackAd(slide.id, "click").catch(() => {});
               }}
@@ -355,7 +359,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    marginBottom: 8,
   },
   headerLabel: {
     fontSize: 12,
