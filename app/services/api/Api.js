@@ -967,6 +967,11 @@ export const submitFeedback = (params) => {
   return Api.postRequest("/v1.0/feedback", params);
 };
 
+// Anonymous confessions for CBH Youth Online Facebook page (multipart with optional images[])
+export const submitConfession = (formData) => {
+  return Api.postFormDataRequest("/v1.0/confessions", formData);
+};
+
 export const blockUser = (userId) => {
   return Api.postRequest("/v1.0/users/block", { blocked_user_id: userId });
 };

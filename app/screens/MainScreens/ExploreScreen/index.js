@@ -24,6 +24,21 @@ const cardWidth = Math.floor((width - 32 - CARD_GAP * 2) / 3);
 
 const FEATURE_CARDS = [
   {
+    id: "confession",
+    titleKey: "exploreScreen.confession",
+    descKey: "exploreScreen.confessionDesc",
+    defaultTitle: "CBH Confession",
+    defaultDesc: "Gửi tâm sự ẩn danh lên fanpage CBH Youth Online",
+    icon: "mail",
+    watermarkIcon: "heart-outline",
+    color: "#E11D48",
+    lightBg: "#FFF1F2",
+    lightBorder: "#FFE4E6",
+    darkBg: "#2B121B",
+    darkBorder: "#4A1D2D",
+    route: "ConfessionScreen",
+  },
+  {
     id: "examDocuments",
     titleKey: "exploreScreen.examDocuments",
     descKey: "exploreScreen.examDocumentsDesc",

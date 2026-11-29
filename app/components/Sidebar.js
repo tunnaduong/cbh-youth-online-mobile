@@ -236,6 +236,15 @@ const Sidebar = ({
         onPress: () => navigation.navigate("MainScreens", { screen: "Explore" }),
       },
       {
+        id: "confession",
+        icon: "mail",
+        title: t("sidebar.confession", "Confession"),
+        subtitle: t("sidebar.confessionSubtitle", "Gửi ẩn danh"),
+        color: "#E11D48",
+        bg: isDarkMode ? "rgba(225, 29, 72, 0.16)" : "#FFF1F2",
+        onPress: () => navigation.navigate("ConfessionScreen"),
+      },
+      {
         id: "timetable",
         icon: "time",
         title: t("sidebar.timetable", "Thời khóa biểu"),

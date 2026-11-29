@@ -169,8 +169,8 @@ export function parseUrlParts(url) {
 // than a username (mirrors the top-level folders of the web app's src/app, plus
 // a few static/asset paths), so "/forum" isn't mistaken for a profile.
 const RESERVED_ROOT_PATHS = new Set([
-  "about", "admin", "ads", "anonymous", "api", "assets", "auth", "chat",
-  "composer", "contact", "egg", "email", "explore", "feed", "feedback", "forum",
+  "about", "admin", "ads", "anonymous", "api", "assets", "auth", "cfs", "chat",
+  "composer", "confession", "confessions", "contact", "egg", "email", "explore", "feed", "feedback", "forum",
   "group", "guide", "help", "images", "invite", "jobs", "link", "login", "lookup",
   "my-archives", "open", "password", "policy", "post", "register", "saved",
   "search", "settings", "shop", "sitemap.xml", "story", "storage",
@@ -204,6 +204,14 @@ export function resolveInAppRoute(url) {
 
   const segments = parts.path.split("/").filter(Boolean).map(decodeSegment);
   if (segments.length === 0) return null;
+
+  const firstLower = segments[0].toLowerCase();
+  if (
+    segments.length === 1 &&
+    (firstLower === "confession" || firstLower === "cfs" || firstLower === "confessions")
+  ) {
+    return { type: "confession", screen: "ConfessionScreen", params: {} };
+  }
 
   const postSegment =
     segments.length >= 3 && segments[1] === "posts"

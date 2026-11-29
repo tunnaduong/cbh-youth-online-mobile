@@ -61,6 +61,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import ProfileDetailScreen from "./app/screens/MainScreens/ProfileDetailScreen";
 import ReportNavigator from "./app/screens/MainScreens/ReportScreen/ReportNavigator";
 import FeedbackScreen from "./app/screens/MainScreens/FeedbackScreen";
+import ConfessionScreen from "./app/screens/MainScreens/ConfessionScreen";
 import SettingsScreen from "./app/screens/MainScreens/SettingsScreen";
 import AppUpdatesScreen from "./app/screens/MainScreens/SettingsScreen/AppUpdatesScreen";
 import AboutScreen from "./app/screens/MainScreens/SettingsScreen/AboutScreen";
@@ -945,6 +946,13 @@ const App = ({ skipSplash = false }) => {
                   headerShown: false,
                   presentation: "modal",
                   gestureResponseDistance: Dimensions.get("window").height,
+                }}
+              />
+              <Stack.Screen
+                name="ConfessionScreen"
+                component={ConfessionScreen}
+                options={{
+                  headerShown: false,
                 }}
               />
               <Stack.Screen
