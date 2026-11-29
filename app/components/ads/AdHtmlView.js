@@ -7,22 +7,40 @@ import MediaShimmer from "../MediaShimmer";
 
 const AD_BASE_URL = "https://chuyenbienhoa.com";
 
-function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
+function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight, cssZoom, forceColumns }) {
   const textColor = isDarkMode ? "#F3F4F6" : "#111827";
+  const zoomFactor = typeof cssZoom === "number" && cssZoom > 0 && cssZoom < 1 ? cssZoom : 1;
   const bodyCss = centered
     ? `display:flex;justify-content:center;align-items:center;min-height:100%;`
     : `width:100%;height:auto;`;
 
+  const columnsCss = forceColumns
+    ? `
+    [class*="__bn-container"] {
+      flex: 1 1 ${100 / forceColumns}% !important;
+      max-width: ${100 / forceColumns}% !important;
+      padding: 6px !important;
+    }
+    [class*="__bn"] {
+      max-width: none !important;
+      width: 100% !important;
+    }
+    `
+    : "";
+
+  const zoomCss = zoomFactor !== 1 ? `zoom: ${zoomFactor};` : "";
+
   const heightScript = autoHeight
     ? `
     (function() {
+      var ZOOM = ${zoomFactor};
       var lastH = 0;
       function sendHeight() {
         var root = document.getElementById('ad-root');
         if (!root) return;
-        var rect = root.getBoundingClientRect();
-        var h = Math.ceil(Math.max(root.scrollHeight || 0, root.offsetHeight || 0, rect ? rect.height : 0));
-        if (h > 40 && Math.abs(h - lastH) > 4 && window.ReactNativeWebView) {
+        var rawH = Math.max(root.scrollHeight || 0, root.offsetHeight || 0);
+        var h = Math.ceil(rawH * ZOOM) + 4;
+        if (h > 40 && Math.abs(h - lastH) > 3 && window.ReactNativeWebView) {
           lastH = h;
           window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'height', height: h }));
         }
@@ -60,7 +78,14 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <style>
     * { box-sizing: border-box; }
-    html, body {
+    html {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      overflow: hidden;
+      ${zoomCss}
+    }
+    body {
       margin: 0;
       padding: 0;
       width: 100%;
@@ -68,12 +93,13 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
       color: ${textColor};
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      ${bodyCss}
     }
-    body { ${bodyCss} }
     #ad-root {
       width: 100%;
       ${centered ? "display:flex;justify-content:center;align-items:center;" : "display:block;overflow:hidden;"}
     }
+    ${columnsCss}
     img { max-width: 100%; height: auto; }
     a { color: inherit; text-decoration: none; }
   </style>
@@ -107,23 +133,21 @@ function buildAdDocument({ htmlCode, isDarkMode, centered, autoHeight }) {
 
 /**
  * Lazily renders an HTML/script ad creative (e.g. Adsterra 300x250 or Native
- * Banner) inside a WebView only once `isVisible` becomes true.
- *
- * When `virtualWidth` is larger than `width`, the WebView is laid out at
- * `virtualWidth` (so responsive ad scripts like Adsterra's 4-column native
- * banner stay in their compact horizontal desktop row instead of stacking into
- * giant vertical cards) and scaled down cleanly via RN `transform: [{ scale }]`.
+ * Banner) inside a WebView only once `isVisible` becomes true. Supports
+ * optional CSS `zoom` (`cssZoom`) and forced column layout (`forceColumns`)
+ * so responsive native banners render as a compact horizontal row on phones.
  */
 const AdHtmlView = React.memo(
   ({
     htmlCode,
     isVisible = false,
     width,
-    virtualWidth,
     height = 250,
     autoHeight = false,
-    minHeight = 140,
-    maxHeight = 540,
+    minHeight = 90,
+    maxHeight = 360,
+    cssZoom = 1,
+    forceColumns = 0,
     centered = false,
     onAdClick,
     style,
@@ -139,8 +163,10 @@ const AdHtmlView = React.memo(
           isDarkMode,
           centered,
           autoHeight,
+          cssZoom,
+          forceColumns,
         }),
-      [htmlCode, isDarkMode, centered, autoHeight]
+      [htmlCode, isDarkMode, centered, autoHeight, cssZoom, forceColumns]
     );
 
     const openAdDestination = useCallback(
@@ -158,7 +184,7 @@ const AdHtmlView = React.memo(
           const msg = JSON.parse(event?.nativeEvent?.data || "{}");
           if (msg.type === "height" && autoHeight) {
             const nextH = Math.max(minHeight, Math.min(maxHeight, Number(msg.height) || height));
-            setMeasuredHeight((prev) => (Math.abs(prev - nextH) > 4 ? nextH : prev));
+            setMeasuredHeight((prev) => (Math.abs(prev - nextH) > 3 ? nextH : prev));
           } else if (msg.type === "open" && msg.url) {
             openAdDestination(msg.url);
           }
@@ -173,11 +199,9 @@ const AdHtmlView = React.memo(
         if (!url || url === "about:blank" || url.startsWith("data:") || url.startsWith("javascript:")) {
           return true;
         }
-        // Allow initial baseUrl document load.
         if (url === AD_BASE_URL || url === `${AD_BASE_URL}/`) {
           return true;
         }
-        // Allow sub-frame loads (Adsterra iframe units) unless triggered by a click.
         if (request?.isTopFrame === false) {
           return true;
         }
@@ -185,7 +209,6 @@ const AdHtmlView = React.memo(
           openAdDestination(url);
           return false;
         }
-        // On Android, `navigationType` is often "other" for link clicks on top frame.
         if (request?.isTopFrame && /^https?:\/\//i.test(url) && !url.startsWith(AD_BASE_URL)) {
           openAdDestination(url);
           return false;
@@ -205,17 +228,12 @@ const AdHtmlView = React.memo(
       [openAdDestination]
     );
 
-    const unscaledHeight = autoHeight ? measuredHeight : height;
-    const numericWidth = typeof width === "number" && width > 0 ? width : null;
-    const useVirtualScale = Boolean(virtualWidth && numericWidth && virtualWidth > numericWidth);
-    const scale = useVirtualScale ? numericWidth / virtualWidth : 1;
-    const visualHeight = Math.max(40, Math.round(unscaledHeight * scale));
-
+    const resolvedHeight = autoHeight ? measuredHeight : height;
     const containerStyle = [
       styles.container,
       {
         width: width ?? "100%",
-        height: visualHeight,
+        height: resolvedHeight,
         backgroundColor: loaded ? "transparent" : isDarkMode ? "#1A1B20" : "#F5F6F8",
       },
       style,
@@ -229,51 +247,31 @@ const AdHtmlView = React.memo(
       );
     }
 
-    const webViewElement = (
-      <WebView
-        originWhitelist={["*"]}
-        source={{ html, baseUrl: AD_BASE_URL }}
-        style={[styles.webview, { opacity: loaded ? 1 : 0 }]}
-        javaScriptEnabled
-        domStorageEnabled
-        thirdPartyCookiesEnabled
-        sharedCookiesEnabled
-        mixedContentMode="compatibility"
-        allowsInlineMediaPlayback
-        scrollEnabled={false}
-        nestedScrollEnabled={false}
-        bounces={false}
-        overScrollMode="never"
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        setSupportMultipleWindows={false}
-        onMessage={handleMessage}
-        onOpenWindow={handleOpenWindow}
-        onShouldStartLoadWithRequest={handleShouldStartLoad}
-        onLoadEnd={() => setLoaded(true)}
-      />
-    );
-
     return (
       <View style={containerStyle}>
         {!loaded && <MediaShimmer />}
-        {useVirtualScale ? (
-          <View
-            style={{
-              width: virtualWidth,
-              height: unscaledHeight,
-              transform: [
-                { translateX: -(virtualWidth * (1 - scale)) / 2 },
-                { translateY: -(unscaledHeight * (1 - scale)) / 2 },
-                { scale },
-              ],
-            }}
-          >
-            {webViewElement}
-          </View>
-        ) : (
-          webViewElement
-        )}
+        <WebView
+          originWhitelist={["*"]}
+          source={{ html, baseUrl: AD_BASE_URL }}
+          style={[styles.webview, { opacity: loaded ? 1 : 0 }]}
+          javaScriptEnabled
+          domStorageEnabled
+          thirdPartyCookiesEnabled
+          sharedCookiesEnabled
+          mixedContentMode="compatibility"
+          allowsInlineMediaPlayback
+          scrollEnabled={false}
+          nestedScrollEnabled={false}
+          bounces={false}
+          overScrollMode="never"
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          setSupportMultipleWindows={false}
+          onMessage={handleMessage}
+          onOpenWindow={handleOpenWindow}
+          onShouldStartLoadWithRequest={handleShouldStartLoad}
+          onLoadEnd={() => setLoaded(true)}
+        />
       </View>
     );
   }

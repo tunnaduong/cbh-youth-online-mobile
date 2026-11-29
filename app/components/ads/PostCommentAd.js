@@ -30,9 +30,10 @@ const ADS_CONTACT_URL = "https://chuyenbienhoa.com/ads";
 const AUTO_PLAY_MS = 5000;
 const CARD_HORIZONTAL_MARGIN = 15;
 const CARD_PADDING = 10;
-// Render the native banner at desktop width (~760px) so Adsterra lays out its
-// 4-column horizontal row, then scale down to fit the phone width cleanly.
-const NATIVE_AD_VIRTUAL_WIDTH = 760;
+// Use CSS zoom (0.7) + forced 4-column flex row so Adsterra Native Banner
+// renders as a compact 4-card horizontal row instead of giant vertical cards.
+const NATIVE_AD_CSS_ZOOM = 0.7;
+const NATIVE_AD_COLUMNS = 4;
 
 const DEFAULT_COMMENT_SLIDE = {
   id: null,
@@ -217,11 +218,12 @@ const PostCommentAd = React.memo(
               htmlCode={slide.html_code}
               isVisible={isVisible && (!isCarousel || index === activeIndex)}
               width={innerWidth}
-              virtualWidth={NATIVE_AD_VIRTUAL_WIDTH}
-              height={220}
+              height={120}
               autoHeight
-              minHeight={140}
-              maxHeight={460}
+              minHeight={85}
+              maxHeight={260}
+              cssZoom={NATIVE_AD_CSS_ZOOM}
+              forceColumns={NATIVE_AD_COLUMNS}
               onAdClick={() => {
                 if (slide.id) trackAd(slide.id, "click").catch(() => {});
               }}
