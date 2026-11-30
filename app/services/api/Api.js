@@ -239,14 +239,16 @@ export const submitStudentVerification = (params) => {
  *
  * @param {string} imageUri  Local file uri from expo-image-picker
  * @param {number} userId    Owner of the upload (the endpoint requires `uid`)
+ * @param {string} [kind]    Photo label ("selfie" | "card") to keep filenames distinct
  */
-export const uploadStudentVerificationPhoto = async (imageUri, userId) => {
+export const uploadStudentVerificationPhoto = async (imageUri, userId, kind = "photo") => {
   const isPng = imageUri.toLowerCase().endsWith(".png");
+  const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const formData = new FormData();
   formData.append("file", {
     uri: imageUri,
     type: isPng ? "image/png" : "image/jpeg",
-    name: isPng ? "verification.png" : "verification.jpg",
+    name: `verification_${kind}_${suffix}.${isPng ? "png" : "jpg"}`,
   });
   formData.append("uid", String(userId));
 
@@ -940,6 +942,11 @@ export const unregisterExpoPushToken = (params) => {
   return Api.deleteRequest("/v1.0/notifications/expo/unregister", params);
 };
 
+// iOS VoIP (PushKit) token: lets the API ring calls through CallKit.
+export const registerVoipPushToken = (params) => {
+  return Api.postRequest("/v1.0/notifications/voip/register", params);
+};
+
 export const getExpoPushTokens = () => {
   return Api.getRequest("/v1.0/notifications/expo/tokens");
 };
@@ -958,6 +965,11 @@ export const submitViolationReport = (params) => {
 // In-app feedback (bug reports & suggestions)
 export const submitFeedback = (params) => {
   return Api.postRequest("/v1.0/feedback", params);
+};
+
+// Anonymous confessions for CBH Youth Online Facebook page (multipart with optional images[])
+export const submitConfession = (formData) => {
+  return Api.postFormDataRequest("/v1.0/confessions", formData);
 };
 
 export const blockUser = (userId) => {
@@ -1017,6 +1029,45 @@ export const searchUniversities = (q, autocomplete = false, config = {}) => {
   return Api.getRequest(`/v1.0/universities/search?${query}`, config);
 };
 
+// Class timetable (one per account, shared with the web; vaolop.app format)
+export const getTimetable = (config = {}) => {
+  return Api.getRequest("/v1.0/timetable", config);
+};
+
+export const saveTimetable = (data) => {
+  return Api.putRequest("/v1.0/timetable", { data });
+};
+
+export const resetTimetable = () => {
+  return Api.deleteRequest("/v1.0/timetable");
+};
+
+// AI reads a timetable from text and/or a photo; returns { data, note }
+// without saving. The model can take a while on a photo.
+export const aiImportTimetable = (formData) => {
+  return Api.postFormDataRequest("/v1.0/timetable/ai-import", formData, { timeout: 90000 });
+};
+
+// Exam score lookup (API proxies the Sở GD&ĐT sites)
+export const getExamScoreConfig = (source, config = {}) => {
+  return Api.getRequest(`/v1.0/exam-scores/${source}/config`, config);
+};
+
+export const getExamScoreCaptcha = (source, config = {}) => {
+  return Api.getRequest(`/v1.0/exam-scores/${source}/captcha`, config);
+};
+
+export const searchExamScore = (source, params, config = {}) => {
+  return Api.postRequest(`/v1.0/exam-scores/${source}/search`, params, config);
+};
+
+export const searchGrade10Score = (sbd, config = {}) => {
+  return Api.getRequest(
+    `/v1.0/exam-scores/ninh-binh-10/search?sbd=${encodeURIComponent(sbd)}`,
+    config
+  );
+};
+
 // Quiz
 export const getQuizTopics = (config = {}) => {
   return Api.getRequest("/v1.0/quiz/topics", config);
@@ -1064,4 +1115,14 @@ export const restartQuiz = (quizSetId) => {
 // requires exactly one of content_html or file - see QuizController::custom.
 export const createCustomQuiz = (formData) => {
   return Api.postFormDataRequest("/v1.0/quiz/custom", formData);
+};
+
+// Managed ad slots (configured in web /admin/ads)
+export const getAds = (placement, config = {}) => {
+  const qs = placement ? `?placement=${encodeURIComponent(placement)}` : "";
+  return Api.getRequest(`/v1.0/ads${qs}`, config);
+};
+
+export const trackAd = (id, type) => {
+  return Api.postRequest(`/v1.0/ads/${id}/track`, { type });
 };

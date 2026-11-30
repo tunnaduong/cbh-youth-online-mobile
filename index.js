@@ -1,5 +1,6 @@
 import "./app/services/ota/patchLocalAssets";
 import React from "react";
+import { AppRegistry } from "react-native";
 import { registerRootComponent } from "expo";
 import * as SplashScreen from "expo-splash-screen";
 import { LogBox } from "react-native";
@@ -101,6 +102,10 @@ function Root() {
   const [error, setError] = React.useState(fatalError);
 
   React.useEffect(() => {
+    // Drop the native splash on the very first commit instead of waiting for
+    // the JS splash's Lottie child to mount: App renders its own splash with
+    // the same background straight away, so there is no gap.
+    SplashScreen.hideAsync().catch(() => {});
     fatalListeners.add(setError);
     if (fatalError) setError(fatalError);
     return () => fatalListeners.delete(setError);
@@ -120,3 +125,10 @@ function Root() {
 // It also ensures that whether you load the app in Expo Go or in a native build,
 // the environment is set up appropriately
 registerRootComponent(Root);
+
+// Second root for the Android chat bubble window (modules/hmy-bubble). The
+// component is only required when that window opens.
+AppRegistry.registerComponent("BubbleChat", () => (props) => {
+  const BubbleChatRoot = require("./app/bubble/BubbleChatRoot").default;
+  return <BubbleChatRoot {...props} />;
+});

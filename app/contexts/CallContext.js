@@ -1,3 +1,9 @@
+import { askIgnoreBatteryOptimizations } from "../utils/batteryOptimization";
+import {
+  setNativeBubbleSession,
+  clearNativeBubbleSession,
+  syncBubbleChatEnabled,
+} from "../services/bubble/nativeBubble";
 import React, {
   createContext,
   useCallback,
@@ -6,7 +12,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AppState, DeviceEventEmitter, Platform, PermissionsAndroid } from "react-native";
+import { Alert, AppState, DeviceEventEmitter, Platform, PermissionsAndroid } from "react-native";
 import { Camera } from "expo-camera";
 import { AuthContext } from "./AuthContext";
 import { getEcho } from "../services/echo/echo";
@@ -25,11 +31,35 @@ import {
   playCallConnectedHaptic,
   playCallEndedHaptic,
 } from "../utils/callSounds";
-import { WebRtcBridge } from "../components/call/WebRtcBridge";
+import { NativeRtcBridge } from "../components/call/NativeRtcBridge";
 import IncomingCallModal from "../components/call/IncomingCallModal";
 import ActiveCallModal from "../components/call/ActiveCallModal";
 import Toast from "react-native-toast-message";
 import { CALL_FEATURES_ENABLED } from "../services/call/callConfig";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import axiosInstance from "../services/api/axiosInstance";
+import { storage } from "../global/storage";
+import i18n from "../i18n";
+import { rememberVoipToken } from "../utils/pushToken";
+import {
+  nativeCallUiAvailable,
+  ringsThroughCallKit,
+  setNativeCallSession,
+  clearNativeCallSession,
+  reportIncomingCallToOs,
+  dismissOsIncomingCall,
+  markAnsweredInApp,
+  osCallEnded,
+  startCallForegroundService,
+  stopCallForegroundService,
+  getVoipToken,
+  consumePendingCallActions,
+  addCallActionListener,
+  addVoipTokenListener,
+  canUseFullScreenIntent,
+  openFullScreenIntentSettings,
+} from "../services/call/nativeCallUi";
+import { registerVoipPushToken } from "../services/api/Api";
 
 export const CallContext = createContext(null);
 
@@ -48,15 +78,25 @@ async function ensureNativeCallPermissions(type = "audio") {
       if (type === "video") {
         perms.push(PermissionsAndroid.PERMISSIONS.CAMERA);
       }
-      await PermissionsAndroid.requestMultiple(perms);
-    } else {
-      await Camera.requestMicrophonePermissionsAsync();
-      if (type === "video") {
-        await Camera.requestCameraPermissionsAsync();
-      }
+      const res = await PermissionsAndroid.requestMultiple(perms);
+      return {
+        mic: res[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === "granted",
+        camera:
+          type !== "video" ||
+          res[PermissionsAndroid.PERMISSIONS.CAMERA] === "granted",
+      };
     }
+    const mic = await Camera.requestMicrophonePermissionsAsync();
+    let camera = true;
+    if (type === "video") {
+      const cam = await Camera.requestCameraPermissionsAsync();
+      camera = !!cam?.granted;
+    }
+    return { mic: !!mic?.granted, camera };
   } catch (err) {
     console.warn("[CallContext] Native permission request warning:", err?.message);
+    // Unknown: let the engine try; it reports a media warning if it cannot.
+    return { mic: true, camera: true };
   }
 }
 
@@ -70,6 +110,18 @@ export const CallProvider = ({ children }) => {
   const [isSpeakerOn, setIsSpeakerOn] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [isVideoOff, setIsVideoOff] = useState(false);
+  const [remoteVideoOff, setRemoteVideoOff] = useState(false);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [localFacing, setLocalFacing] = useState("user");
+  const isMutedRef = useRef(false);
+  const isVideoOffRef = useRef(false);
+  const isSpeakerOnRef = useRef(false);
+  // Camera paused by us because the app went to the background
+  const videoPausedByBackgroundRef = useRef(false);
+  const reconnectTimerRef = useRef(null);
+  const reconnectDeadlineRef = useRef(null);
 
   const bridgeRef = useRef(null);
   // Whether the bridge's peer connection is up (slows the HTTP poll down)
@@ -89,6 +141,9 @@ export const CallProvider = ({ children }) => {
   const processedAudioSeqRef = useRef(0);
   const processedCandidatesSetRef = useRef(new Set());
   const callTypeRef = useRef("audio");
+  // iOS: answered in CallKit while the app was in the background / locked -
+  // the WebView can only use the microphone once the app is in front.
+  const pendingOsAnswerRef = useRef(null);
 
   useEffect(() => {
     callStatusRef.current = callStatus;
@@ -136,7 +191,8 @@ export const CallProvider = ({ children }) => {
 
   // Duration timer
   const startTimer = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
+    // A reconnect must not reset the call duration to 00:00.
+    if (timerRef.current) return;
     setCallDuration(0);
     timerRef.current = setInterval(() => {
       setCallDuration((prev) => prev + 1);
@@ -153,6 +209,11 @@ export const CallProvider = ({ children }) => {
 
   // Cleanup helper
   const cleanupCallState = useCallback(() => {
+    if (activeCallRef.current?.id != null) {
+      osCallEnded(activeCallRef.current.id);
+    }
+    pendingOsAnswerRef.current = null;
+    stopCallForegroundService();
     clearConnectingTimeout();
     clearRingingTimeout();
     clearRingingRetryTimers();
@@ -167,6 +228,20 @@ export const CallProvider = ({ children }) => {
     stopTimer();
     stopRingtoneVibration();
     bridgeRef.current?.sendMessage("END_CALL");
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectDeadlineRef.current = null;
+    isMutedRef.current = false;
+    isVideoOffRef.current = false;
+    isSpeakerOnRef.current = false;
+    videoPausedByBackgroundRef.current = false;
+    transportConnectedRef.current = false;
+    setIsVideoOff(false);
+    setRemoteVideoOff(false);
+    setLocalStream(null);
+    setRemoteStream(null);
     if (conversationChannelRef.current) {
       try {
         conversationChannelRef.current
@@ -396,6 +471,10 @@ export const CallProvider = ({ children }) => {
         }
       }
 
+      if (type === "video_state") {
+        setRemoteVideoOff(payload?.enabled === false);
+        return;
+      }
       if (type === "ringing") {
         console.log("[CallContext] Callee received call and started ringing.");
         ringingAckReceivedRef.current = true;
@@ -443,7 +522,7 @@ export const CallProvider = ({ children }) => {
       if (!cur?.id || cancelled) return;
 
       try {
-        const res = await getActiveCallApi(cur.id);
+        const res = await getActiveCallApi(cur.id, processedSignalSeqRef.current);
         if (cancelled) return;
         const remoteCall = res?.data?.call;
         const signals = res?.data?.signals;
@@ -591,6 +670,59 @@ export const CallProvider = ({ children }) => {
     [clearRingingRetryTimers]
   );
 
+  // In-app ringing (JS ringtone + IncomingCallModal) - or, where the OS shows
+  // its own call UI, hand the ringing to it so the phone doesn't ring twice:
+  // - iOS: CallKit rings (a no-op when the VoIP push already reported it);
+  // - Android: the full-screen call notification rings while the app is in
+  //   the background; once the app is in front JS rings and drops it.
+  const startLocalRinging = useCallback((call) => {
+    if (ringsThroughCallKit) {
+      reportIncomingCallToOs(call);
+      return;
+    }
+    if (nativeCallUiAvailable && AppState.currentState !== "active") return;
+    startRingtoneVibration();
+    bridgeRef.current?.sendMessage("START_INCOMING_RING");
+    dismissOsIncomingCall(call.id);
+  }, []);
+
+  const beginIncomingRinging = useCallback(
+    (call) => {
+      processedSignalSeqRef.current = 0;
+      activeCallRef.current = call;
+      setActiveCall(call);
+      callTypeRef.current = call.type || "audio";
+      setCallType(call.type || "audio");
+      callStatusRef.current = "ringing";
+      setCallStatus("ringing");
+      startLocalRinging(call);
+      scheduleRingingRetries(call.id);
+
+      // Auto-disconnect callee after 60s if not answered
+      clearRingingTimeout();
+      ringingTimeoutRef.current = setTimeout(() => {
+        if (activeCallRef.current && callStatusRef.current === "ringing") {
+          console.log(
+            "[CallContext] Callee 60s timeout without answer -> stop ringing"
+          );
+          cleanupCallState();
+        }
+      }, 60000);
+
+      // Join conversation presence channel to listen for call progression
+      if (call.conversation_id) {
+        joinConversationPresence(call.conversation_id, call.id);
+      }
+    },
+    [
+      startLocalRinging,
+      scheduleRingingRetries,
+      clearRingingTimeout,
+      cleanupCallState,
+      joinConversationPresence,
+    ]
+  );
+
   // Subscribe to user private channel to receive incoming calls and direct signaling
   useEffect(() => {
     if (!isLoggedIn || !userInfo?.id) return;
@@ -624,32 +756,7 @@ export const CallProvider = ({ children }) => {
         return;
       }
 
-      processedSignalSeqRef.current = 0;
-      activeCallRef.current = call;
-      setActiveCall(call);
-      callTypeRef.current = call.type || "audio";
-      setCallType(call.type || "audio");
-      callStatusRef.current = "ringing";
-      setCallStatus("ringing");
-      startRingtoneVibration();
-      bridgeRef.current?.sendMessage("START_INCOMING_RING");
-      scheduleRingingRetries(call.id);
-
-      // Auto-disconnect callee after 60s if not answered
-      clearRingingTimeout();
-      ringingTimeoutRef.current = setTimeout(() => {
-        if (activeCallRef.current && callStatusRef.current === "ringing") {
-          console.log(
-            "[CallContext] Callee 60s timeout without answer -> stop ringing"
-          );
-          cleanupCallState();
-        }
-      }, 60000);
-
-      // Join conversation presence channel to listen for call progression
-      if (call.conversation_id) {
-        joinConversationPresence(call.conversation_id, call.id);
-      }
+      beginIncomingRinging(call);
     };
 
     userChannel
@@ -672,10 +779,7 @@ export const CallProvider = ({ children }) => {
   }, [
     isLoggedIn,
     userInfo?.id,
-    scheduleRingingRetries,
-    clearRingingTimeout,
-    cleanupCallState,
-    joinConversationPresence,
+    beginIncomingRinging,
     handleCallAnsweredEvent,
     handleCallRejectedEvent,
     handleCallEndedEvent,
@@ -696,8 +800,27 @@ export const CallProvider = ({ children }) => {
       try {
         if (!conversationId) return;
 
-        await ensureNativeCallPermissions(type);
+        const perms = await ensureNativeCallPermissions(type);
+        if (!perms.mic) {
+          Toast.show({
+            type: "error",
+            text1: "Cần quyền micro để gọi",
+            text2: "Hãy cấp quyền micro cho ứng dụng trong Cài đặt.",
+          });
+          return;
+        }
+        if (type === "video" && !perms.camera) {
+          // No camera permission: place it as a voice call instead of a black video call.
+          type = "audio";
+          Toast.show({
+            type: "info",
+            text1: "Chưa có quyền camera",
+            text2: "Cuộc gọi sẽ chuyển thành cuộc gọi thoại.",
+          });
+        }
 
+        isSpeakerOnRef.current = type === "video";
+        setIsSpeakerOn(type === "video");
         ringingAckReceivedRef.current = false;
         offerStartedForCallRef.current = null;
         processedSignalSeqRef.current = 0;
@@ -743,6 +866,12 @@ export const CallProvider = ({ children }) => {
         const res = await initiateCallApi(conversationId, type);
         const callData = res?.data?.call || res?.data;
         const callId = callData?.id;
+
+        // Fresh TURN logins for this call (the ones fetched at login may have expired).
+        const freshIce = res?.data?.ice_servers;
+        if (Array.isArray(freshIce) && freshIce.length) {
+          bridgeRef.current?.sendMessage("SET_ICE_SERVERS", freshIce);
+        }
 
         if (callId) {
           const updatedCall = {
@@ -803,8 +932,25 @@ export const CallProvider = ({ children }) => {
     try {
       const call = activeCallRef.current;
       if (!call?.id) return;
+      if (callStatusRef.current !== "ringing") return;
+      pendingOsAnswerRef.current = null;
+      // CallKit / the call notification only ring; the call itself runs here.
+      markAnsweredInApp(call.id);
+      dismissOsIncomingCall(call.id);
 
-      await ensureNativeCallPermissions(call.type || callTypeRef.current);
+      const answerType = call.type || callTypeRef.current;
+      const perms = await ensureNativeCallPermissions(answerType);
+      if (!perms.mic) {
+        Toast.show({
+          type: "error",
+          text1: "Cần quyền micro để nghe máy",
+          text2: "Hãy cấp quyền micro cho ứng dụng trong Cài đặt.",
+        });
+      }
+      // Camera denied on a video call: the engine answers without a camera and
+      // reports "no_camera", which turns our video off and tells the peer.
+      isSpeakerOnRef.current = answerType === "video";
+      setIsSpeakerOn(answerType === "video");
 
       callStatusRef.current = "connected";
       setCallStatus("connected");
@@ -817,7 +963,12 @@ export const CallProvider = ({ children }) => {
         remoteOffer: pendingRemoteOfferRef.current,
       });
 
-      await answerCallApi(call.id);
+      const answerRes = await answerCallApi(call.id);
+      const freshIce = answerRes?.data?.ice_servers;
+      if (Array.isArray(freshIce) && freshIce.length) {
+        // Late for this offer/answer round but used by an ICE restart.
+        bridgeRef.current?.sendMessage("SET_ICE_SERVERS", freshIce);
+      }
     } catch (err) {
       console.error("[CallContext] answerCall error:", err);
       cleanupCallState();
@@ -853,39 +1004,17 @@ export const CallProvider = ({ children }) => {
       (pushData) => {
         const call = pushData?.call || pushData;
         if (!call || activeCallRef.current) return;
-
-        processedSignalSeqRef.current = 0;
-        activeCallRef.current = call;
-        setActiveCall(call);
-        callTypeRef.current = call.type || "audio";
-        setCallType(call.type || "audio");
-        callStatusRef.current = "ringing";
-        setCallStatus("ringing");
-        startRingtoneVibration();
-        bridgeRef.current?.sendMessage("START_INCOMING_RING");
-        scheduleRingingRetries(call.id);
-
-        // Auto-disconnect callee after 60s if not answered
-        clearRingingTimeout();
-        ringingTimeoutRef.current = setTimeout(() => {
-          if (activeCallRef.current && callStatusRef.current === "ringing") {
-            console.log(
-              "[CallContext] Callee 60s timeout without answer -> stop ringing"
-            );
-            cleanupCallState();
-          }
-        }, 60000);
-
-        if (call.conversation_id) {
-          joinConversationPresence(call.conversation_id, call.id);
-        }
+        beginIncomingRinging(call);
       }
     );
 
     const subAnswer = DeviceEventEmitter.addListener(
       "INCOMING_CALL_ANSWER_ACTION",
-      () => {
-        answerCall();
+      (pushData) => {
+        // Cold start: the Answer button can arrive before the call is known here.
+        const call = pushData?.call || pushData;
+        if (!activeCallRef.current && call?.id) beginIncomingRinging(call);
+        setTimeout(() => answerCall(), activeCallRef.current ? 0 : 400);
       }
     );
 
@@ -901,14 +1030,7 @@ export const CallProvider = ({ children }) => {
       subAnswer.remove();
       subDecline.remove();
     };
-  }, [
-    answerCall,
-    joinConversationPresence,
-    rejectCall,
-    scheduleRingingRetries,
-    clearRingingTimeout,
-    cleanupCallState,
-  ]);
+  }, [answerCall, rejectCall, beginIncomingRinging]);
 
   // Check active calls when app resumes or logs in
   useEffect(() => {
@@ -926,30 +1048,7 @@ export const CallProvider = ({ children }) => {
           !activeCallRef.current &&
           String(call.caller?.id) !== String(userInfo?.id)
         ) {
-          processedSignalSeqRef.current = 0;
-          activeCallRef.current = call;
-          setActiveCall(call);
-          callTypeRef.current = call.type || "audio";
-          setCallType(call.type || "audio");
-          callStatusRef.current = "ringing";
-          setCallStatus("ringing");
-          startRingtoneVibration();
-          bridgeRef.current?.sendMessage("START_INCOMING_RING");
-          scheduleRingingRetries(call.id);
-
-          clearRingingTimeout();
-          ringingTimeoutRef.current = setTimeout(() => {
-            if (activeCallRef.current && callStatusRef.current === "ringing") {
-              console.log(
-                "[CallContext] Callee 60s timeout without answer -> stop ringing"
-              );
-              cleanupCallState();
-            }
-          }, 60000);
-
-          if (call.conversation_id) {
-            joinConversationPresence(call.conversation_id, call.id);
-          }
+          beginIncomingRinging(call);
         }
       } catch (e) {}
     };
@@ -981,29 +1080,201 @@ export const CallProvider = ({ children }) => {
       }
       sub.remove();
     };
-  }, [
-    isLoggedIn,
-    userInfo?.id,
-    scheduleRingingRetries,
-    clearRingingTimeout,
-    cleanupCallState,
-    joinConversationPresence,
-  ]);
+  }, [isLoggedIn, userInfo?.id, beginIncomingRinging]);
+
+  // ---- Operating system call UI (CallKit / Android full-screen call) ----
+
+  // Coming back to the app while a call rings or was answered in the OS UI.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") return;
+      const call = activeCallRef.current;
+      if (!call) return;
+      if (
+        pendingOsAnswerRef.current != null &&
+        String(pendingOsAnswerRef.current) === String(call.id)
+      ) {
+        pendingOsAnswerRef.current = null;
+        answerCall();
+        return;
+      }
+      // Android: the notification rang while the app was away; now the app
+      // is in front, ring here instead.
+      if (
+        nativeCallUiAvailable &&
+        !ringsThroughCallKit &&
+        callStatusRef.current === "ringing"
+      ) {
+        startLocalRinging(call);
+      }
+    });
+    return () => sub.remove();
+  }, [answerCall, startLocalRinging]);
+
+  // What the user did in the OS call UI.
+  const handleOsCallAction = useCallback(
+    ({ action, call }) => {
+      if (!CALL_FEATURES_ENABLED || !call?.id) return;
+      const current = activeCallRef.current;
+      const isCurrent = current && String(current.id) === String(call.id);
+
+      if (action === "show" || action === "answer") {
+        if (!current) {
+          beginIncomingRinging(call);
+        } else if (!isCurrent) {
+          return; // already in another call
+        }
+        if (action === "answer" && callStatusRef.current === "ringing") {
+          if (AppState.currentState === "active") {
+            answerCall();
+          } else {
+            // iOS answered on the lock screen: join once the app is opened.
+            pendingOsAnswerRef.current = call.id;
+            stopRingtoneVibration();
+            bridgeRef.current?.sendMessage("STOP_RINGING");
+          }
+        }
+        return;
+      }
+
+      if (!isCurrent) return;
+      if (action === "decline" || action === "cancelled") {
+        // Declined in the OS UI: the native side already told the API.
+        stopRingtoneVibration();
+        cleanupCallState();
+      } else if (action === "end") {
+        endCall();
+      }
+    },
+    [beginIncomingRinging, answerCall, cleanupCallState, endCall]
+  );
+
+  useEffect(() => {
+    if (!nativeCallUiAvailable || !isLoggedIn) return;
+    const sub = addCallActionListener(handleOsCallAction);
+    // Actions taken before this listener existed (app started by the call).
+    consumePendingCallActions().forEach(handleOsCallAction);
+    return () => sub.remove();
+  }, [isLoggedIn, handleOsCallAction]);
+
+  // Android: remind (every start) to allow background use until it is allowed.
+  useEffect(() => {
+    if (!isLoggedIn) return undefined;
+    const timer = setTimeout(askIgnoreBatteryOptimizations, 4000);
+    return () => clearTimeout(timer);
+  }, [isLoggedIn]);
+
+  // The native side declines calls itself (lock screen, app not running), so
+  // it needs the API address and the signed-in account's token.
+  useEffect(() => {
+    if (!isLoggedIn) {
+      clearNativeCallSession();
+      clearNativeBubbleSession();
+      return;
+    }
+    // Chat bubbles read the messages natively, so they need the same access.
+    AsyncStorage.getItem("auth_token").then((token) => {
+      if (token) setNativeBubbleSession(axiosInstance.defaults.baseURL, token);
+    });
+    syncBubbleChatEnabled();
+    if (!nativeCallUiAvailable) return;
+    let cancelled = false;
+    AsyncStorage.getItem("auth_token").then((token) => {
+      if (!cancelled && token) {
+        setNativeCallSession(axiosInstance.defaults.baseURL, token);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, userInfo?.id]);
+
+  // iOS: register this device's VoIP push token, which is what lets the API
+  // ring a call through CallKit while the app is in the background or killed.
+  useEffect(() => {
+    if (!ringsThroughCallKit || !isLoggedIn || !userInfo?.id) return;
+    let lastSent = null;
+    const send = (token) => {
+      if (!token || token === lastSent) return;
+      lastSent = token;
+      registerVoipPushToken({ voip_token: token })
+        .then(() => rememberVoipToken(token))
+        .catch((e) => {
+          lastSent = null;
+          console.warn("[CallContext] VoIP token registration failed:", e?.message);
+        });
+    };
+    send(getVoipToken());
+    const sub = addVoipTokenListener(send);
+    return () => sub.remove();
+  }, [isLoggedIn, userInfo?.id]);
+
+  // Android 14+: showing a call full screen needs a permission the user may
+  // have to grant in Settings. Ask once.
+  useEffect(() => {
+    if (!nativeCallUiAvailable || Platform.OS !== "android" || !isLoggedIn) return;
+    if (canUseFullScreenIntent()) return;
+    const key = "call_fullscreen_prompted";
+    try {
+      if (storage.getBoolean(key)) return;
+      storage.set(key, true);
+    } catch {}
+    const t = i18n.t.bind(i18n);
+    Alert.alert(t("call.fullScreenPermissionTitle"), t("call.fullScreenPermissionBody"), [
+      { text: t("call.fullScreenPermissionLater"), style: "cancel" },
+      { text: t("call.fullScreenPermissionOpen"), onPress: openFullScreenIntentSettings },
+    ]);
+  }, [isLoggedIn]);
 
   const toggleMute = useCallback(() => {
-    setIsMuted((prev) => {
-      const next = !prev;
-      bridgeRef.current?.sendMessage("SET_MUTED", { muted: next });
-      return next;
-    });
+    const next = !isMutedRef.current;
+    isMutedRef.current = next;
+    setIsMuted(next);
+    bridgeRef.current?.sendMessage("SET_MUTED", { muted: next });
   }, []);
 
   const toggleSpeaker = useCallback(() => {
-    setIsSpeakerOn((prev) => {
-      const next = !prev;
-      bridgeRef.current?.sendMessage("SET_SPEAKER", { enabled: next });
-      return next;
+    const next = !isSpeakerOnRef.current;
+    isSpeakerOnRef.current = next;
+    setIsSpeakerOn(next);
+    bridgeRef.current?.sendMessage("SET_SPEAKER", { enabled: next, on: next });
+  }, []);
+
+  // Turns the camera on/off and tells the peer (so it shows the avatar, not a frozen frame).
+  const applyVideoOff = useCallback((off) => {
+    isVideoOffRef.current = off;
+    setIsVideoOff(off);
+    bridgeRef.current?.sendMessage("SET_VIDEO_ENABLED", { enabled: !off });
+    const cid = activeCallRef.current?.id;
+    if (cid) {
+      sendCallSignalApi(cid, "video_state", { enabled: !off }).catch(() => {});
+    }
+  }, []);
+
+  const toggleVideo = useCallback(() => {
+    videoPausedByBackgroundRef.current = false;
+    applyVideoOff(!isVideoOffRef.current);
+  }, [applyVideoOff]);
+
+  // Camera capture stops in the background: tell the peer, and resume on return.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (callTypeRef.current !== "video" || callStatusRef.current !== "connected") return;
+      if (nextState === "active") {
+        if (videoPausedByBackgroundRef.current) {
+          videoPausedByBackgroundRef.current = false;
+          applyVideoOff(false);
+        }
+      } else if (!isVideoOffRef.current) {
+        videoPausedByBackgroundRef.current = true;
+        applyVideoOff(true);
+      }
     });
+    return () => sub.remove();
+  }, [applyVideoOff]);
+
+  const switchCamera = useCallback(() => {
+    bridgeRef.current?.sendMessage("SWITCH_CAMERA");
   }, []);
 
   const toggleMinimize = useCallback(() => {
@@ -1014,10 +1285,40 @@ export const CallProvider = ({ children }) => {
   const handleBridgeMessage = useCallback(
     (data) => {
       const callId = data?.callId || activeCallRef.current?.id;
-      if (!callId && data.type !== "ERROR" && data.type !== "MEDIA_WARNING") {
+      if (
+        !callId &&
+        data.type !== "ERROR" &&
+        data.type !== "MEDIA_WARNING" &&
+        data.type !== "LOCAL_STREAM" &&
+        data.type !== "LOCAL_FACING" &&
+        data.type !== "REMOTE_STREAM_READY"
+      ) {
         return;
       }
 
+      if (data.type === "MEDIA_WARNING" || data.type === "ERROR") {
+        console.warn("[CallContext] media", data.type, data.code, data.message);
+        if (data.code === "no_camera") {
+          // Peer would otherwise see black frames: show the avatar instead.
+          if (!isVideoOffRef.current) applyVideoOff(true);
+          Toast.show({ type: "info", text1: "Không mở được camera", text2: "Bạn vẫn nghe và xem được người kia." });
+        } else if (data.code === "no_mic") {
+          Toast.show({ type: "error", text1: "Không mở được micro", text2: "Người kia sẽ không nghe thấy bạn." });
+        }
+        return;
+      }
+      if (data.type === "LOCAL_FACING") {
+        setLocalFacing(data.facing || "user");
+        return;
+      }
+      if (data.type === "LOCAL_STREAM") {
+        setLocalStream(data.stream || null);
+        return;
+      }
+      if (data.type === "REMOTE_STREAM_READY") {
+        setRemoteStream(data.stream || null);
+        return;
+      }
       if (data.type === "OFFER_CREATED" || data.type === "ANSWER_CREATED") {
         sendCallSignalApi(
           callId,
@@ -1034,15 +1335,43 @@ export const CallProvider = ({ children }) => {
       } else if (data.type === "CONNECTION_STATE_CHANGE") {
         transportConnectedRef.current = data.state === "connected";
         if (data.state === "connected") {
+          if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+          }
+          reconnectDeadlineRef.current = null;
           callStatusRef.current = "connected";
+          startCallForegroundService("CBH Youth Online", callTypeRef.current === "video");
           setCallStatus("connected");
           startTimer();
-        } else if (data.state === "failed" || data.state === "disconnected") {
+        } else if (
+          (data.state === "failed" || data.state === "disconnected") &&
+          callStatusRef.current === "connected"
+        ) {
           console.warn("[CallContext] WebRTC state:", data.state);
+          // Recover: give a blip a few seconds, then restart ICE (caller side);
+          // if still down after ~25s, end the call with a clear message.
+          if (!reconnectDeadlineRef.current) {
+            reconnectDeadlineRef.current = Date.now() + 25000;
+          }
+          if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+          const wait = data.state === "failed" ? 0 : 4000;
+          const attempt = () => {
+            reconnectTimerRef.current = null;
+            if (callStatusRef.current !== "connected" || transportConnectedRef.current) return;
+            if (Date.now() > (reconnectDeadlineRef.current || 0)) {
+              Toast.show({ type: "error", text1: "Mất kết nối", text2: "Cuộc gọi đã kết thúc do mạng không ổn định." });
+              endCall();
+              return;
+            }
+            bridgeRef.current?.sendMessage("RESTART_ICE");
+            reconnectTimerRef.current = setTimeout(attempt, 7000);
+          };
+          reconnectTimerRef.current = setTimeout(attempt, wait);
         }
       }
     },
-    [startTimer]
+    [startTimer, applyVideoOff, endCall]
   );
 
   return (
@@ -1062,12 +1391,19 @@ export const CallProvider = ({ children }) => {
         toggleMute,
         toggleSpeaker,
         toggleMinimize,
+        isVideoOff,
+        remoteVideoOff,
+        localStream,
+        remoteStream,
+        localFacing,
+        toggleVideo,
+        switchCamera,
       }}
     >
       {children}
 
       {/* Hidden WebRTC engine executing media & peer connections */}
-      <WebRtcBridge ref={bridgeRef} onMessage={handleBridgeMessage} />
+      <NativeRtcBridge ref={bridgeRef} onMessage={handleBridgeMessage} />
 
       {/* Incoming Call Dialog Overlay */}
       <IncomingCallModal
@@ -1090,6 +1426,14 @@ export const CallProvider = ({ children }) => {
         isMuted={isMuted}
         isSpeakerOn={isSpeakerOn}
         isMinimized={isMinimized}
+        callType={callType}
+        isVideoOff={isVideoOff}
+        remoteVideoOff={remoteVideoOff}
+        localStream={localStream}
+        remoteStream={remoteStream}
+        localFacing={localFacing}
+        onToggleVideo={toggleVideo}
+        onSwitchCamera={switchCamera}
         onToggleMute={toggleMute}
         onToggleSpeaker={toggleSpeaker}
         onToggleMinimize={toggleMinimize}

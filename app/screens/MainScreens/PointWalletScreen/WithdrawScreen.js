@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
+import BannerWatermark from "../../../components/BannerWatermark";
 import {
   ActivityIndicator,
   Animated,
@@ -96,15 +98,7 @@ export default function WithdrawScreen({ navigation }) {
 
   return (
     <KeyboardAvoidingView style={[styles.container, { backgroundColor: theme.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={[styles.header, { paddingTop: insets.top + 8, height: insets.top + 74, backgroundColor: "transparent" }]} pointerEvents="box-none">
-        <LiquidButton providerId="WithdrawScreen" size={44} scrollY={scrollY} onPress={() => navigation.goBack()} roundedOnScroll>
-          <Ionicons name="chevron-back" size={24} color={theme.primary} />
-        </LiquidButton>
-        <Animated.Text style={[styles.headerTitle, { color: theme.primary, opacity: scrollY.interpolate({ inputRange: [0, 40], outputRange: [1, 0], extrapolate: "clamp" }) }]}>
-          {t("wallet.withdrawScreen.title")}
-        </Animated.Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <FloatingScreenHeader title={t("wallet.withdrawScreen.title")} onBack={() => navigation.goBack()} scrollY={scrollY} />
       <LinearGradient
         colors={
           isDarkMode
@@ -119,7 +113,8 @@ export default function WithdrawScreen({ navigation }) {
       <AndroidGlassBackdrop providerId="WithdrawScreen" style={{ flex: 1 }}>
       <Animated.ScrollView contentContainerStyle={{ paddingTop: 78 + insets.top, paddingHorizontal: 16, paddingBottom: insets.bottom + 28 }} keyboardShouldPersistTaps="handled" onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })} scrollEventThrottle={16}>
         <LinearGradient colors={isDarkMode ? ["#173C2B", "#0F261D"] : ["#2BAA5C", "#1A874A"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.balanceCard, isDarkMode && { elevation: 0, shadowOpacity: 0 }]}>
-          <View style={styles.balanceIcon}><Ionicons name="wallet-outline" size={24} color="#FFFFFF" /></View>
+          <BannerWatermark icon="cash" color="#FFFFFF" size={130} />
+          <View style={styles.balanceIcon}><Ionicons name="arrow-up-circle" size={26} color="#FFFFFF" /></View>
           <View style={styles.balanceCopy}>
             <Text style={[styles.muted, { color: "#C7F5D7" }]}>{t("wallet.withdrawScreen.currentBalance")}</Text>
             <Text style={styles.balanceValue}>{t("wallet.pointsValue", { value: formatNumber(balance?.points, lang) })}</Text>
@@ -158,7 +153,7 @@ const styles = StyleSheet.create({
   header: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingBottom: 12 },
   headerTitle: { fontSize: 16, fontWeight: "700" },
   largeTitle: { fontSize: 28, fontWeight: "800", marginBottom: 12 },
-  balanceCard: { borderRadius: 20, padding: 16, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14, shadowColor: "#0F172A", shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 },
+  balanceCard: { overflow: "hidden", borderRadius: 20, padding: 16, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
   balanceIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
   balanceCopy: { flex: 1 },
   muted: { fontSize: 13 },
@@ -167,11 +162,11 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: "800", marginBottom: 5 },
   description: { fontSize: 13, lineHeight: 19, marginBottom: 20 },
   label: { fontSize: 14, fontWeight: "700", marginBottom: 8, marginTop: 14 },
-  input: { height: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 15 },
+  input: { height: 50, borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, fontSize: 15 },
   helper: { fontSize: 12, marginTop: 7 },
   notice: { flexDirection: "row", gap: 8, padding: 12, borderRadius: 12, marginTop: 20, marginBottom: 18 },
   noticeText: { flex: 1, fontSize: 12, lineHeight: 18 },
-  submit: { minHeight: 52, borderRadius: 13, backgroundColor: "#168348", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
+  submit: { minHeight: 52, borderRadius: 999, backgroundColor: "#168348", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
   submitText: { color: "#fff", fontWeight: "800", fontSize: 15 },
   cancel: { alignItems: "center", padding: 14 },
   cancelText: { fontWeight: "700" },

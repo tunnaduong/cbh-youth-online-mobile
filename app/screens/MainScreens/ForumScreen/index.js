@@ -477,20 +477,29 @@ export default function ForumScreen({ navigation, scrollTriggerRef }) {
               activeOpacity={0.75}
             >
               {active ? (
-                <LinearGradient
-                  colors={
-                    isDarkMode
-                      ? ["#22C55E", "#15803D"]
-                      : ["#22C55E", "#16A34A"]
-                  }
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.tabGradient}
-                >
-                  <Text style={styles.tabTextActive}>
+                <>
+                  {/* Solid background + gradient overlay. No overflow:"hidden"
+                      on the parent (tabActive) so Android never clips the Text
+                      node when this pill is re-rendered after a category switch.
+                      The gradient sits in absoluteFill so it never overflows. */}
+                  <LinearGradient
+                    colors={
+                      isDarkMode
+                        ? ["#22C55E", "#15803D"]
+                        : ["#22C55E", "#16A34A"]
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={[StyleSheet.absoluteFill, { borderRadius: 999 }]}
+                    pointerEvents="none"
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.tabTextActive, { color: "#FFFFFF" }]}
+                  >
                     {getCategoryName(cat.name, t)}
                   </Text>
-                </LinearGradient>
+                </>
               ) : (
                 <Text
                   style={[
@@ -732,12 +741,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tabActive: {
+    height: 36,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#16A34A",
     shadowColor: "#15803D",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.28,
     shadowRadius: 5,
-    elevation: 3,
-    overflow: "hidden",
+    elevation: 0,
+    // No overflow:"hidden" — that clips Text/children on Android when
+    // the pill is re-rendered after a category switch. The LinearGradient
+    // absoluteFill gets borderRadius:999 directly, so no clipping needed.
   },
   tabGradient: {
     height: 36,
@@ -745,6 +761,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     justifyContent: "center",
     alignItems: "center",
+    minWidth: 48,
   },
   tabInactive: {
     height: 36,

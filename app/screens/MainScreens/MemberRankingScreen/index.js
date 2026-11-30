@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
 import {
   View,
   Text,
@@ -22,6 +23,7 @@ import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import UserNameRow from "../../../components/profile/UserNameRow";
 import StyledUsername from "../../../components/profile/StyledUsername";
 import { AvatarFrameWrap } from "../../../components/profile/AvatarFrame";
+import { tint } from "../../../components/settings/SettingsUI";
 
 export default function MemberRankingScreen({ navigation }) {
   const { theme, isDarkMode } = useTheme();
@@ -91,110 +93,63 @@ export default function MemberRankingScreen({ navigation }) {
     if (rankingData.length < 3) return null;
     const [first, second, third] = rankingData;
 
+    // One podium column: avatar (framed in the medal colour), name, points,
+    // then the step with the rank number. Steps are flush with the card's
+    // bottom edge, so the three columns read as a podium.
+    const Place = ({ user, rank, color, avatar, stepHeight }) => (
+      <TouchableOpacity
+        style={styles.place}
+        activeOpacity={0.8}
+        onPress={() => navigation.navigate("ProfileScreen", { username: user.username })}
+      >
+        {rank === 1 ? <Ionicons name="trophy" size={26} color="#F59E0B" style={{ marginBottom: 4 }} /> : null}
+        <AvatarFrameWrap theme={user.profile_theme} size={avatar} style={styles.avatarWrapTop}>
+          <FastImage
+            source={{ uri: user.avatar_url || `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar` }}
+            style={{ width: avatar, height: avatar, borderRadius: avatar / 2, borderWidth: 3, borderColor: color }}
+          />
+        </AvatarFrameWrap>
+        <UserNameRow
+          name={user.profile_name}
+          theme={user.profile_theme}
+          style={[styles.nameTop, { color: theme.text, fontWeight: rank === 1 ? "800" : "600" }]}
+          containerStyle={styles.nameTopRow}
+        />
+        <Text style={[styles.pointsTop, { color: isDarkMode ? "#FBBF24" : "#B45309" }]}>
+          {t("profile.points", { count: user.total_points })}
+        </Text>
+        <View style={[styles.podiumStep, { height: stepHeight, backgroundColor: tint(color, isDarkMode) }]}>
+          <Text style={[styles.podiumRank, { color }]}>{rank}</Text>
+        </View>
+      </TouchableOpacity>
+    );
+
     return (
-      <View style={[styles.top3Container, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        {/* Second Place */}
-        <TouchableOpacity
-          style={[styles.top3Item, { marginTop: 40 }]}
-          onPress={() =>
-            navigation.navigate("ProfileScreen", { username: second.username })
-          }
-        >
-          <View style={[styles.rankBadge2, { borderColor: theme.background }]}>
-            <Text style={styles.rankText}>2</Text>
-          </View>
-          <AvatarFrameWrap theme={second.profile_theme} size={60} style={styles.avatarWrapTop}>
-            <FastImage
-              source={{
-                uri:
-                  second.avatar_url ||
-                  `https://api.chuyenbienhoa.com/v1.0/users/${second.username}/avatar`,
-              }}
-              style={styles.avatarTop2}
-            />
-          </AvatarFrameWrap>
-          <UserNameRow
-            name={second.profile_name}
-            theme={second.profile_theme}
-            style={[styles.nameTop, { color: theme.text }]}
-            containerStyle={styles.nameTopRow}
-          />
-          <Text style={[styles.pointsTop, { color: theme.primary }]}>{t('profile.points', { count: second.total_points })}</Text>
-        </TouchableOpacity>
-
-        {/* First Place */}
-        <TouchableOpacity
-          style={styles.top3Item}
-          onPress={() =>
-            navigation.navigate("ProfileScreen", { username: first.username })
-          }
-        >
-          <View style={styles.crownContainer}>
-            <Ionicons name="trophy" size={24} color="#FFD700" />
-          </View>
-          <AvatarFrameWrap theme={first.profile_theme} size={80} style={styles.avatarWrapTop}>
-            <FastImage
-              source={{
-                uri:
-                  first.avatar_url ||
-                  `https://api.chuyenbienhoa.com/v1.0/users/${first.username}/avatar`,
-              }}
-              style={styles.avatarTop1}
-            />
-          </AvatarFrameWrap>
-          <View style={[styles.rankBadge1, { borderColor: theme.background }]}>
-            <Text style={styles.rankText}>1</Text>
-          </View>
-          <UserNameRow
-            name={first.profile_name}
-            theme={first.profile_theme}
-            style={[styles.nameTop, { fontWeight: "bold", fontSize: 16, color: theme.text }]}
-            containerStyle={[styles.nameTopRow, { marginTop: 18 }]}
-          />
-          <Text style={[styles.pointsTop, { color: theme.primary }]}>{t('profile.points', { count: first.total_points })}</Text>
-        </TouchableOpacity>
-
-        {/* Third Place */}
-        <TouchableOpacity
-          style={[styles.top3Item, { marginTop: 40 }]}
-          onPress={() =>
-            navigation.navigate("ProfileScreen", { username: third.username })
-          }
-        >
-          <View style={[styles.rankBadge3, { borderColor: theme.background }]}>
-            <Text style={styles.rankText}>3</Text>
-          </View>
-          <AvatarFrameWrap theme={third.profile_theme} size={60} style={styles.avatarWrapTop}>
-            <FastImage
-              source={{
-                uri:
-                  third.avatar_url ||
-                  `https://api.chuyenbienhoa.com/v1.0/users/${third.username}/avatar`,
-              }}
-              style={styles.avatarTop2}
-            />
-          </AvatarFrameWrap>
-          <UserNameRow
-            name={third.profile_name}
-            theme={third.profile_theme}
-            style={[styles.nameTop, { color: theme.text }]}
-            containerStyle={styles.nameTopRow}
-          />
-          <Text style={[styles.pointsTop, { color: theme.primary }]}>{t('profile.points', { count: third.total_points })}</Text>
-        </TouchableOpacity>
-      </View>
+      <LinearGradient
+        colors={isDarkMode ? ["rgba(245,158,11,0.26)", "rgba(245,158,11,0.08)"] : ["rgba(245,158,11,0.18)", "rgba(250,204,21,0.05)"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.top3Container, { borderColor: isDarkMode ? "rgba(245,158,11,0.4)" : "rgba(245,158,11,0.3)" }]}
+      >
+        <Place user={second} rank={2} color="#94A3B8" avatar={60} stepHeight={46} />
+        <Place user={first} rank={1} color="#F59E0B" avatar={76} stepHeight={70} />
+        <Place user={third} rank={3} color="#CD7F32" avatar={60} stepHeight={34} />
+      </LinearGradient>
     );
   };
 
   const renderItem = ({ item, index }) => {
     return (
       <TouchableOpacity
-        style={[styles.rankItem, { borderBottomColor: theme.border, backgroundColor: theme.cardBackground }]}
+        activeOpacity={0.7}
+        style={[styles.rankItem, { borderColor: isDarkMode ? "#282B34" : "#E2E8F0", backgroundColor: theme.surface }]}
         onPress={() =>
           navigation.navigate("ProfileScreen", { username: item.username })
         }
       >
-        <Text style={[styles.rankNumber, { color: theme.subText }]}>#{index + 4}</Text>
+        <View style={[styles.rankNumberWrap, { backgroundColor: theme.iconBackground }]}>
+          <Text style={[styles.rankNumber, { color: theme.subText }]}>{index + 4}</Text>
+        </View>
         <AvatarFrameWrap theme={item.profile_theme} size={44} style={styles.itemAvatarWrap}>
           <FastImage
             source={{
@@ -218,7 +173,9 @@ export default function MemberRankingScreen({ navigation }) {
             numberOfLines={1}
           />
         </View>
-        <Text style={[styles.itemPoints, { color: theme.primary }]}>{t('profile.points', { count: item.total_points })}</Text>
+        <View style={[styles.pointsChip, { backgroundColor: tint("#22C55E", isDarkMode) }]}>
+          <Text style={[styles.itemPoints, { color: theme.primary }]}>{t('profile.points', { count: item.total_points })}</Text>
+        </View>
       </TouchableOpacity>
     );
   };
@@ -253,22 +210,7 @@ export default function MemberRankingScreen({ navigation }) {
         pointerEvents="none"
       />
       {/* Floating header */}
-      <View pointerEvents="box-none" style={styles.floatingHeader}>
-        <View style={{ paddingTop: insets.top, paddingBottom: 8, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: headerHeight }}>
-          <View style={{ width: 44 }}>
-            <LiquidButton providerId="MemberRankingScreen" size={44} scrollY={scrollY} onPress={() => navigation.goBack()}>
-              <Ionicons name="chevron-back" size={24} color={theme.primary} />
-            </LiquidButton>
-          </View>
-          <Animated.Text
-            style={[styles.headerTitle, { color: theme.primary, flex: 1, textAlign: "center", opacity: headerTitleOpacity }]}
-            numberOfLines={1}
-          >
-            {t('profile.ranking')}
-          </Animated.Text>
-          <View style={{ width: 44 }} />
-        </View>
-      </View>
+      <FloatingScreenHeader title={t('profile.ranking')} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <AndroidGlassBackdrop providerId="MemberRankingScreen" style={{ flex: 1 }}>
       <FlatList
@@ -283,8 +225,8 @@ export default function MemberRankingScreen({ navigation }) {
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={Platform.OS === "android"}
         getItemLayout={(_data, index) => ({
-          length: 69,
-          offset: 69 * index,
+          length: 76,
+          offset: 76 * index,
           index,
         })}
         ListHeaderComponent={renderTop3()}
@@ -337,36 +279,25 @@ const styles = StyleSheet.create({
   },
   top3Container: {
     flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 28,
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    paddingTop: 22,
+    paddingHorizontal: 10,
     marginHorizontal: 16,
-    marginBottom: 10,
-    borderRadius: 20,
+    marginBottom: 16,
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
   },
-  top3Item: {
+  place: {
+    width: "32%",
     alignItems: "center",
-    width: "30%",
-  },
-  avatarTop1: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 3,
-    borderColor: "#FFD700",
-  },
-  avatarTop2: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    borderWidth: 2,
-    borderColor: "#C0C0C0",
   },
   avatarWrapTop: {
     marginBottom: 8,
   },
   nameTop: {
-    fontSize: 14,
+    fontSize: 13,
     textAlign: "center",
   },
   // Centred under the avatar; the name inside is cut with "…" if too long.
@@ -375,67 +306,48 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   pointsTop: {
-    fontSize: 13,
-    fontWeight: "bold",
-  },
-  crownContainer: {
-    position: "absolute",
-    top: -28,
-    zIndex: 1,
-  },
-  rankBadge1: {
-    position: "absolute",
-    bottom: 45,
-    backgroundColor: "#FFD700",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 2,
-  },
-  rankBadge2: {
-    position: "absolute",
-    top: -10,
-    zIndex: 1,
-    backgroundColor: "#C0C0C0",
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 2,
-  },
-  rankBadge3: {
-    position: "absolute",
-    top: -10,
-    zIndex: 1,
-    backgroundColor: "#CD7F32",
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 2,
-  },
-  rankText: {
-    color: "#fff",
     fontSize: 12,
-    fontWeight: "bold",
+    fontWeight: "700",
+    marginBottom: 10,
+  },
+  podiumStep: {
+    width: "100%",
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  podiumRank: {
+    fontSize: 26,
+    fontWeight: "800",
   },
   rankItem: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
+    height: 68,
+    paddingHorizontal: 14,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  rankNumberWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
   },
   rankNumber: {
-    width: 40,
-    fontSize: 16,
-    fontWeight: "600",
-    textAlign: "center",
-    marginRight: 10,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  pointsChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginLeft: 8,
   },
   itemAvatar: {
     width: 44,
@@ -457,7 +369,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   itemPoints: {
-    fontSize: 15,
-    fontWeight: "bold",
+    fontSize: 13,
+    fontWeight: "700",
   },
 });

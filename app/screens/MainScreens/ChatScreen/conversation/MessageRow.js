@@ -64,6 +64,10 @@ const MessageRow = React.memo(({
   otherUser,
   // Worked out once by MessagesListContent from the window width.
   bubbleMaxWidth,
+  // Like Messenger/Zalo: only the conversation's last real message keeps the
+  // quick-react icon visible (see ReactionBadge) - everything older reacts
+  // only via long-press on the bubble.
+  isLastRealMessage,
 }) => {
 
   // For group chats, check if sender changed from previous message. Also
@@ -645,7 +649,7 @@ const MessageRow = React.memo(({
               />
             ) : null}
           </Pressable>
-          <ReactionBadge item={item} theme={theme} isDarkMode={isDarkMode} handlersRef={handlersRef} />
+          <ReactionBadge item={item} theme={theme} isDarkMode={isDarkMode} handlersRef={handlersRef} isLastRealMessage={isLastRealMessage} />
         </View>
       </View>
       {isLastInGroup && (
@@ -666,7 +670,11 @@ const MessageRow = React.memo(({
               </Text>
             ) : null}
           </Text>
-          {item.is_myself && (
+          {/* Like Messenger/Zalo: the delivered/seen indicator (checkmarks or
+              avatar stack) only shows under the conversation's true last
+              message - not under every group-ending bubble of mine, which is
+              what isLastInGroup alone would give for an alternating chat. */}
+          {item.is_myself && isLastRealMessage && (
             item.is_sending ? (
               <View style={styles.readStatus}>
                 <ActivityIndicator
@@ -773,7 +781,8 @@ const MessageRow = React.memo(({
     prev.onImageError === next.onImageError &&
     prev.seenAvatars === next.seenAvatars &&
     prev.otherUser === next.otherUser &&
-    prev.bubbleMaxWidth === next.bubbleMaxWidth
+    prev.bubbleMaxWidth === next.bubbleMaxWidth &&
+    prev.isLastRealMessage === next.isLastRealMessage
   );
 });
 

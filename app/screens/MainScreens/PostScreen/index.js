@@ -5,6 +5,7 @@ import React, {
   useLayoutEffect,
   useEffect,
 } from "react";
+import HomeStyleHeader, { HeaderIconButton } from "../../../components/HomeStyleHeader";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import {
@@ -22,7 +23,9 @@ import {
   ActivityIndicator,
   Platform,
   Keyboard,
+  Dimensions,
 } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -56,6 +59,8 @@ import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import CustomLoading from "../../../components/CustomLoading";
 import { FeedActionsContext } from "../../../contexts/FeedContext";
 import PostItem, { customHTMLElementModels, YouTubeIframeRenderer } from "../../../components/PostItem";
+import PostCommentAd from "../../../components/ads/PostCommentAd";
+import { invalidatePlacementAds, PLACEMENT_POST_COMMENTS } from "../../../components/ads/adStore";
 import { tableRenderers } from "../../../components/MarkdownTable";
 import UserNameRow from "../../../components/profile/UserNameRow";
 import { AvatarFrameWrap } from "../../../components/profile/AvatarFrame";
@@ -67,6 +72,9 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { trackAndroidKeyboardResize } from "../../../utils/keyboardResize";
 import CommentVotesModal from "../../../components/CommentVotesModal";
 import ImageView from "react-native-image-viewing";
+import LinkPreviewCard from "../../../components/LinkPreviewCard";
+import { findPreviewableUrlInHtml, findPreviewableUrl } from "../../../utils/linkPreview";
+import { openExternalLink } from "../../../utils/externalLink";
 
 const Comment = React.memo(React.forwardRef(
   ({ comment, level = 0, border = false, commentRefs,
@@ -174,8 +182,13 @@ const Comment = React.memo(React.forwardRef(
                     renderersProps={{
                       a: {
                         onPress: (event, href) => {
-                          const match = /^\/([\w.-]+)$/.exec(href || "");
-                          if (match) navigation.navigate("ProfileScreen", { username: match[1] });
+                          if (!href) return;
+                          // Mention hrefs are relative (/username) — resolve against our domain
+                          // so resolveInAppRoute can navigate to ProfileScreen instead of a browser.
+                          const resolved = href.startsWith("/") && !href.startsWith("//")
+                            ? "https://chuyenbienhoa.com" + href
+                            : href;
+                          openExternalLink(navigation, resolved, theme);
                         },
                       },
                     }}
@@ -247,6 +260,14 @@ const Comment = React.memo(React.forwardRef(
                   ))}
                 </View>
               )}
+              {!comment.image_urls?.length && (() => {
+                const previewUrl = contentHtml
+                  ? findPreviewableUrlInHtml(contentHtml)
+                  : findPreviewableUrl(content);
+                return previewUrl ? (
+                  <LinkPreviewCard url={previewUrl} style={{ marginTop: 6 }} />
+                ) : null;
+              })()}
               <View className="flex-row items-center mt-1">
                 <Text style={{ fontSize: 12, color: "gray" }}>
                   {comment.created_at ? formatTime(comment.created_at) : ""}
@@ -372,6 +393,34 @@ const PostScreen = ({ route, navigation }) => {
   }, []);
 
   const scrollY = useRef(new Animated.Value(0)).current;
+  const isFocused = useIsFocused();
+  const [commentAdVisible, setCommentAdVisible] = useState(false);
+  const [commentAdRefreshKey, setCommentAdRefreshKey] = useState(0);
+  const commentAdYRef = useRef(null);
+  const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    if (commentAdVisible) return undefined;
+    const listenerId = scrollY.addListener(({ value }) => {
+      lastScrollYRef.current = value;
+      const adY = commentAdYRef.current;
+      if (adY !== null && value + Dimensions.get("window").height + 80 >= adY) {
+        setCommentAdVisible(true);
+      }
+    });
+    return () => {
+      scrollY.removeListener(listenerId);
+    };
+  }, [scrollY, commentAdVisible]);
+
+  const handleCommentAdLayout = React.useCallback((e) => {
+    const y = e?.nativeEvent?.layout?.y;
+    if (typeof y !== "number") return;
+    commentAdYRef.current = y;
+    if (lastScrollYRef.current + Dimensions.get("window").height + 80 >= y) {
+      setCommentAdVisible(true);
+    }
+  }, []);
 
   const headerBgOpacity = scrollY.interpolate({
     inputRange: [0, 10, 60],
@@ -457,6 +506,8 @@ const PostScreen = ({ route, navigation }) => {
 
   const onRefresh = () => {
     setRefreshing(true);
+    invalidatePlacementAds(PLACEMENT_POST_COMMENTS);
+    setCommentAdRefreshKey((k) => k + 1);
     fetchData().finally(() => {
       setTimeout(() => {
         setRefreshing(false);
@@ -576,6 +627,15 @@ const PostScreen = ({ route, navigation }) => {
             isActive={autoplayVideos}
             optionsOpenerRef={postOptionsRef}
           />
+          {/* Sponsored content ad before comments - mounts WebView lazily on scroll */}
+          <View onLayout={handleCommentAdLayout}>
+            <PostCommentAd
+              navigation={navigation}
+              isVisible={commentAdVisible}
+              isFocused={isFocused}
+              refreshKey={commentAdRefreshKey}
+            />
+          </View>
           {/* comment section */}
           <View style={{ paddingHorizontal: 15 }}>
             <Text
@@ -591,7 +651,22 @@ const PostScreen = ({ route, navigation }) => {
           </View>
         </>
       ) : null,
-    [post, navigation, votes, isSaved, handleVote, handleSavePost, screenName, autoplayVideos, theme.text, t]
+    [
+      post,
+      navigation,
+      votes,
+      isSaved,
+      handleVote,
+      handleSavePost,
+      screenName,
+      autoplayVideos,
+      theme.text,
+      t,
+      handleCommentAdLayout,
+      commentAdVisible,
+      isFocused,
+      commentAdRefreshKey,
+    ]
   );
 
   const findParentIdForReply = (comments, targetId, currentParentId = null) => {
@@ -1288,79 +1363,6 @@ const PostScreen = ({ route, navigation }) => {
             />
           </View>
         )}
-        {/* Floating header */}
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 10,
-          }}
-        >
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: theme.background,
-              opacity: headerBgOpacity,
-            }}
-          />
-          <View
-            style={{
-              paddingTop: insets.top,
-              paddingBottom: 8,
-              flexDirection: "row",
-              alignItems: "center",
-              paddingHorizontal: 16,
-              height: 64 + insets.top,
-            }}
-          >
-            <View style={{ width: 44 }}>
-              <LiquidButton
-                size={44}
-                scrollY={scrollY}
-                providerId="PostScreen"
-                onPress={() => navigation.goBack()}
-              >
-                <Ionicons name="chevron-back" size={24} color={theme.primary} />
-              </LiquidButton>
-            </View>
-            <Animated.Text
-              style={{
-                fontSize: 18,
-                fontWeight: "600",
-                color: theme.primary,
-                flex: 1,
-                textAlign: "center",
-                opacity: headerTitleOpacity,
-              }}
-              numberOfLines={1}
-            >
-              {t("post.details")}
-            </Animated.Text>
-            <View style={{ width: 44, alignItems: "flex-end" }}>
-              <LiquidButton
-                size={44}
-                scrollY={scrollY}
-                providerId="PostScreen"
-                onPress={() => postOptionsRef.current?.()}
-              >
-                <Ionicons
-                  name="ellipsis-horizontal"
-                  size={24}
-                  color={theme.primary}
-                />
-              </LiquidButton>
-            </View>
-          </View>
-        </View>
-
         <LinearGradient
           colors={
             isDarkMode
@@ -1406,7 +1408,7 @@ const PostScreen = ({ route, navigation }) => {
             { useNativeDriver: true },
           )}
           contentContainerStyle={{
-            paddingTop: 64 + insets.top,
+            paddingTop: 0,
             // KeyboardStickyView (below) floats the comment input above the
             // keyboard independently via its own reanimated tracking, but
             // this FlatList's own bottom padding still needs to grow while
@@ -1439,7 +1441,27 @@ const PostScreen = ({ route, navigation }) => {
           removeClippedSubviews={Platform.OS === "android"}
           data={comments}
           keyExtractor={(comment) => String(comment.id)}
-          ListHeaderComponent={listHeaderComponent}
+          ListHeaderComponent={
+            <>
+              {/* Same top header as the forum: tinted back button, big green
+                  title with the sparkle, round options button. It scrolls
+                  away with the post. */}
+              <View style={{ paddingTop: insets.top + (Platform.OS === "ios" ? 4 : 8) }}>
+                <HomeStyleHeader
+                  title={t("post.details")}
+                  onBack={() => navigation.goBack()}
+                  right={
+                    <HeaderIconButton
+                      icon="ellipsis-horizontal"
+                      label={t("post.optionsTitle")}
+                      onPress={() => postOptionsRef.current?.()}
+                    />
+                  }
+                />
+              </View>
+              {listHeaderComponent}
+            </>
+          }
           ListEmptyComponent={
             <View style={{ paddingHorizontal: 15 }}>
               <Text style={{ color: theme.subText }}>

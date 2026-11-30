@@ -1,4 +1,5 @@
 import React, { useContext, useState, useEffect } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
 import {
   View,
   Text,
@@ -32,6 +33,7 @@ import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import UserNameRow from "../../../components/profile/UserNameRow";
 import StyledUsername from "../../../components/profile/StyledUsername";
 import { AvatarFrameWrap } from "../../../components/profile/AvatarFrame";
+import { SettingItem, SettingSection, ACCENT, tint, useLook } from "../../../components/settings/SettingsUI";
 
 const ProfileDetailScreen = ({ navigation, route }) => {
   const {
@@ -50,6 +52,7 @@ const ProfileDetailScreen = ({ navigation, route }) => {
   const isBlocked = blockedUsers?.includes(username);
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const { t, i18n } = useTranslation();
+  const { cardBorder } = useLook();
 
   const scrollY = React.useRef(new Animated.Value(0)).current;
 
@@ -130,16 +133,14 @@ const ProfileDetailScreen = ({ navigation, route }) => {
     });
   };
 
-  const renderInfoItem = (icon, label, value) => (
-    <View style={styles.infoItem}>
-      <View style={[styles.infoIconContainer, { backgroundColor: isDarkMode ? "#374151" : "#f0f0f0" }]}>
-        <Ionicons name={icon} size={24} color={theme.primary} />
-      </View>
-      <View style={styles.infoContent}>
-        <Text style={[styles.infoLabel, { color: theme.subText }]}>{label}</Text>
-        <Text style={[styles.infoValue, { color: theme.text }]}>{value || t('profile.notUpdated')}</Text>
-      </View>
-    </View>
+  const renderInfoItem = (icon, label, value, color) => (
+    <SettingItem
+      icon={icon}
+      color={color}
+      title={value || t('profile.notUpdated')}
+      description={label}
+      chevron={false}
+    />
   );
 
   const handleBlockUser = () => {
@@ -263,45 +264,12 @@ const ProfileDetailScreen = ({ navigation, route }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       
-      {/* Floating Header */}
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
-        }}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: theme.background,
-            opacity: headerBgOpacity,
-          }}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: 0, left: 0, right: 0, height: insets.top,
-            backgroundColor: theme.background,
-            opacity: statusBarBgOpacity,
-          }}
-        />
-        <View style={{ paddingTop: insets.top, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, height: 64 + insets.top, justifyContent: 'space-between' }}>
-          <LiquidButton providerId="ProfileDetailScreen" size={44} scrollY={scrollY} onPress={() => navigation.goBack()}>
-            <Ionicons name="chevron-back" size={24} color={theme.primary} />
-          </LiquidButton>
-          <Animated.Text
-            style={[styles.headerTitle, {
-              color: theme.primary,
-              flex: 1,
-              textAlign: 'center',
-              opacity: headerTitleOpacity,
-            }]}
-            numberOfLines={1}
-          >
-            {t('profile.title')}
-          </Animated.Text>
-          {isCurrentUser ? (
+      <FloatingScreenHeader
+        title={t('profile.title')}
+        onBack={() => navigation.goBack()}
+        scrollY={scrollY}
+        right={
+          isCurrentUser ? (
             <LiquidButton providerId="ProfileDetailScreen" size={44} scrollY={scrollY} onPress={() => navigation.navigate("EditProfileScreen")}>
               <Ionicons name="create-outline" size={24} color={theme.primary} />
             </LiquidButton>
@@ -309,9 +277,9 @@ const ProfileDetailScreen = ({ navigation, route }) => {
             <LiquidButton providerId="ProfileDetailScreen" size={44} scrollY={scrollY} onPress={showOptions}>
               <Ionicons name="ellipsis-vertical" size={24} color={theme.primary} />
             </LiquidButton>
-          )}
-        </View>
-      </View>
+          )
+        }
+      />
 
       <LinearGradient
         colors={
@@ -367,20 +335,19 @@ const ProfileDetailScreen = ({ navigation, route }) => {
 
         {/* Bio Section */}
         {profileData?.bio && (
-          <View style={[styles.bioSection, { borderColor: theme.border }]}>
+          <View style={[styles.bioSection, { backgroundColor: theme.surface, borderColor: cardBorder }]}>
+            <View style={[styles.bioIcon, { backgroundColor: tint(ACCENT.about, isDarkMode) }]}>
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color={ACCENT.about} />
+            </View>
             <Text style={[styles.bioText, { color: theme.text }]}>{profileData.bio}</Text>
           </View>
         )}
 
         {/* Info Section */}
-        <View style={styles.infoSection}>
-          {renderInfoItem(
-            "calendar-outline",
-            t('profile.birthday'),
-            formatDate(profileData?.birthday_raw)
-          )}
-          {renderInfoItem("location-outline", t('profile.address'), profileData?.location)}
-          {renderInfoItem("school-outline", t('profile.class'), profileData?.class_name)}
+        <SettingSection icon="person-circle-outline" color={ACCENT.profile} title={t('profile.title')}>
+          {renderInfoItem("calendar-outline", t('profile.birthday'), formatDate(profileData?.birthday_raw), "#EC4899")}
+          {renderInfoItem("location-outline", t('profile.address'), profileData?.location, "#EF4444")}
+          {renderInfoItem("school-outline", t('profile.class'), profileData?.class_name, "#8B5CF6")}
           {renderInfoItem(
             "person-outline",
             t('profile.gender'),
@@ -388,11 +355,12 @@ const ProfileDetailScreen = ({ navigation, route }) => {
               ? profileData.gender === "Male"
                 ? t('profile.male')
                 : t('profile.female')
-              : t('profile.notUpdated')
+              : t('profile.notUpdated'),
+            "#0EA5E9"
           )}
-          {renderInfoItem("mail-outline", t('profile.email'), profileData?.email)}
-          {renderInfoItem("time-outline", t('profile.joined'), profileData?.joined_at)}
-        </View>
+          {renderInfoItem("mail-outline", t('profile.email'), profileData?.email, "#F59E0B")}
+          {renderInfoItem("time-outline", t('profile.joined'), profileData?.joined_at, "#14B8A6")}
+        </SettingSection>
       </Animated.ScrollView>
       </AndroidGlassBackdrop>
       <ReportModal
@@ -430,14 +398,19 @@ const styles = StyleSheet.create({
   },
   profileHeader: {
     alignItems: "center",
-    paddingTop: 8,
-    paddingBottom: 20,
+    paddingTop: 12,
+    paddingBottom: 24,
   },
   avatar: {
     width: 100,
     height: 100,
     borderRadius: 50,
     marginBottom: 8,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
   profileName: {
     fontSize: 24,
@@ -446,18 +419,32 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   username: {
-    fontSize: 16,
+    fontSize: 15,
+    fontWeight: "500",
     textAlign: "center",
   },
   bioSection: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginHorizontal: 16,
+    marginBottom: 24,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  bioIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
   },
   bioText: {
-    fontSize: 16,
-    lineHeight: 24,
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 7,
   },
   infoSection: {
     padding: 16,

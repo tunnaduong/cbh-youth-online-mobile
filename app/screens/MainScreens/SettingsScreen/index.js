@@ -1,4 +1,14 @@
-import React, { useContext, useRef } from "react";
+import {
+  bubbleChatAvailable,
+  isBubbleChatEnabled,
+  setBubbleChatEnabled,
+  bubblesAllowedBySystem,
+  bubblePreferenceBySystem,
+  openBubbleSystemSettings,
+} from "../../../services/bubble/nativeBubble";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
+import BannerWatermark from "../../../components/BannerWatermark";
+import React, { useContext, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +17,7 @@ import {
   Switch,
   Image,
   Linking,
+  Alert,
   Animated,
   StatusBar,
 } from "react-native";
@@ -26,79 +37,58 @@ import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { isDevModeEnabled, setDevModeEnabled } from "../../../utils/devConsole";
 import { getRunningUpdateInfo } from "../../../services/ota/otaService";
+import { batteryOptimizationApi } from "../../../services/bubble/nativeBubble";
+import { isBatteryPromptEnabled, setBatteryPromptEnabled } from "../../../utils/batteryOptimization";
+import { SettingItem, SettingSection, SettingTile, SectionHeader, ACCENT, tint } from "../../../components/settings/SettingsUI";
 import { getAiTranslatePreference, setAiTranslatePreference } from "../../../utils/aiTranslation";
-
-const SettingItem = ({
-  icon,
-  iconComponent,
-  title,
-  onPress,
-  onLongPress,
-  delayLongPress,
-  value,
-  isSwitch,
-  chevron = true,
-  lastItem = false,
-  theme,
-}) => (
-  <TouchableOpacity
-    style={[
-      styles.settingItem,
-      lastItem && styles.lastSettingItem,
-      { borderBottomColor: theme.border },
-    ]}
-    onPress={onPress}
-    onLongPress={onLongPress}
-    delayLongPress={delayLongPress}
-    disabled={isSwitch}
-    activeOpacity={0.7}
-  >
-    <View style={styles.settingItemLeft}>
-      <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground }]}>
-        {iconComponent || <Ionicons name={icon} size={20} color={theme.primary} />}
-      </View>
-      <Text style={[styles.settingItemText, { color: theme.text }]}>{title}</Text>
-    </View>
-    {isSwitch ? (
-      <Switch
-        value={value}
-        onValueChange={onPress}
-        trackColor={{ true: theme.primary }}
-      />
-    ) : value ? (
-      <View style={styles.settingItemRight}>
-        <Text style={[styles.settingValueText, { color: theme.subText }]}>{value}</Text>
-        {chevron && <Ionicons name="chevron-forward" size={18} color={theme.subText} />}
-      </View>
-    ) : (
-      chevron && <Ionicons name="chevron-forward" size={18} color={theme.subText} />
-    )}
-  </TouchableOpacity>
-);
-
-const SettingSection = ({ title, children, theme }) => {
-  const childrenArray = React.Children.toArray(children);
-  return (
-    <View style={styles.sectionWrapper}>
-      <Text style={[styles.sectionTitle, { color: theme.primary }]}>{title}</Text>
-      <View style={[styles.settingSection, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        {childrenArray.map((child, index) =>
-          React.cloneElement(child, {
-            lastItem: index === childrenArray.length - 1,
-            theme,
-          })
-        )}
-      </View>
-    </View>
-  );
-};
 
 export default function SettingsScreen({ navigation }) {
   const { userInfo } = useContext(AuthContext);
   const [runningUpdate, setRunningUpdate] = React.useState(() => getRunningUpdateInfo());
   const { isDarkMode, theme, setThemeMode, useSystemTheme, hideTabLabels, setHideTabLabels, autoplayVideos, setAutoplayVideos, liquidGlassEnabled, setLiquidGlassEnabled, shakeToReportEnabled, setShakeToReportEnabled } = useTheme();
   const insets = useSafeAreaInsets();
+  // Android 11+ only (system bubbles); hidden elsewhere and on old builds.
+  const [bubbleChatOn, setBubbleChatOn] = useState(() => bubbleChatAvailable && isBubbleChatEnabled());
+  const toggleBubbleChat = (on) => {
+    if (on && !bubblesAllowedBySystem()) {
+      Toast.show({ type: "info", text1: t("settings.bubbleChat"), text2: t("settings.bubbleChatSystemOff"), topOffset: 60 });
+      openBubbleSystemSettings();
+    } else if (on && bubblePreferenceBySystem() === 2) {
+      // "Selected conversations only": a new message would stay a notification.
+      Toast.show({ type: "info", text1: t("settings.bubbleChat"), text2: t("settings.bubbleChatSelectedOnly"), topOffset: 60 });
+      openBubbleSystemSettings();
+    }
+    setBubbleChatEnabled(on);
+    setBubbleChatOn(on);
+  };
   const { t, i18n } = useTranslation();
+
+  // Android background use (battery optimisation): status + the start-up reminder.
+  const batteryApi = batteryOptimizationApi();
+  const [batteryIgnoring, setBatteryIgnoring] = useState(() => (batteryApi ? batteryApi.isIgnoring() : true));
+  const [batteryRemind, setBatteryRemind] = useState(() => isBatteryPromptEnabled());
+  const toggleBatteryRemind = (on) => {
+    if (on) {
+      setBatteryPromptEnabled(true);
+      setBatteryRemind(true);
+      return;
+    }
+    // Switching the reminder off: say what is lost first.
+    Alert.alert(t("settings.batteryWarnTitle"), t("settings.batteryWarnBody"), [
+      {
+        text: t("security.cancel"),
+        style: "cancel",
+      },
+      {
+        text: t("settings.batteryWarnConfirm"),
+        style: "destructive",
+        onPress: () => {
+          setBatteryPromptEnabled(false);
+          setBatteryRemind(false);
+        },
+      },
+    ]);
+  };
 
   // Tapping the version text 5 times within 3s toggles on the hidden
   // developer debug console (persistent - re-checked whenever this screen
@@ -112,6 +102,8 @@ export default function SettingsScreen({ navigation }) {
     React.useCallback(() => {
       setDevMode(isDevModeEnabled());
       setRunningUpdate(getRunningUpdateInfo());
+      // Back from the system dialog / settings: show the new state.
+      if (batteryApi) setBatteryIgnoring(batteryApi.isIgnoring());
     }, [])
   );
 
@@ -206,24 +198,7 @@ export default function SettingsScreen({ navigation }) {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Floating header */}
-      <View
-        style={[styles.header, { paddingTop: insets.top, paddingBottom: 8, height: 58 + insets.top }]}
-        pointerEvents="box-none"
-      >
-        <LiquidButton size={44} scrollY={scrollY} providerId="SettingsScreen" onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={24} color={theme.primary} />
-        </LiquidButton>
-
-        <Animated.Text
-          style={[styles.headerTitle, { color: theme.primary, opacity: titleOpacity }]}
-          numberOfLines={1}
-        >
-          {t("settings.title")}
-        </Animated.Text>
-
-        {/* Spacer to balance back button */}
-        <View style={{ width: 44 }} />
-      </View>
+      <FloatingScreenHeader title={t("settings.title")} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <AndroidGlassBackdrop providerId="SettingsScreen" style={{ flex: 1 }}>
         <LinearGradient
@@ -248,66 +223,98 @@ export default function SettingsScreen({ navigation }) {
       >
         {/* Gradient info card */}
         <LinearGradient
-          colors={isDarkMode ? ["#173C2B", "#0F261D"] : ["#2BAA5C", "#1A874A"]}
+          colors={isDarkMode ? ["#133321", "#0E2418"] : ["#EAF8EC", "#E0F5E3"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.gradientCard}
+          style={[styles.gradientCard, { borderColor: isDarkMode ? "#1B472C" : "#D5EBD7" }]}
         >
           {/* Decorative circles */}
-          <View style={styles.gradientCircle1} />
-          <View style={styles.gradientCircle2} />
+          <BannerWatermark icon="settings" color="#22C55E" size={140} />
+          <BannerWatermark icon="sparkles" color="#F59E0B" size={54} left={true} style={{ top: "auto", bottom: -6 }} />
 
           <View style={{ flex: 1, zIndex: 1 }}>
             <View style={styles.gradientBadge}>
               <Image source={require("../../../assets/logo.png")} style={styles.gradientBadgeLogo} />
               <Text style={styles.gradientBadgeText}>CBH Online</Text>
             </View>
-            <Text style={styles.gradientTitle}>{t("settings.greeting", { name: userInfo.profile_name })}</Text>
-            <Text style={styles.gradientSubtitle}>{t("settings.subtitle")}</Text>
+            <Text style={[styles.gradientTitle, { color: isDarkMode ? "#F3F4F6" : "#0F2E1E" }]} numberOfLines={2}>
+              {t("settings.greeting", { name: userInfo.profile_name })}
+            </Text>
+            <Text style={[styles.gradientSubtitle, { color: isDarkMode ? "#9CA3AF" : "#4B6B58" }]}>{t("settings.subtitle")}</Text>
           </View>
-          <View style={[styles.gradientIconWrap, { zIndex: 1 }]}>
-            <Ionicons name="settings" size={26} color="#FFFFFF" />
+          <View style={[styles.gradientAvatarRing, { zIndex: 1 }]}>
+            <Image
+              source={{ uri: `https://api.chuyenbienhoa.com/v1.0/users/${userInfo.username}/avatar` }}
+              style={styles.gradientAvatar}
+            />
+            <View style={styles.gradientAvatarBadge}>
+              <Ionicons name="settings" size={11} color="#FFFFFF" />
+            </View>
           </View>
         </LinearGradient>
 
-        {/* Account Section */}
-        <SettingSection title={t("settings.account")} theme={theme}>
-          <SettingItem
-            icon="person-outline"
+        {/* Account: shortcut tiles */}
+        <SectionHeader icon="person-circle-outline" color={ACCENT.profile} title={t("settings.account")} />
+        <View style={styles.tilesGrid}>
+          <SettingTile
+            icon="person"
+            color={ACCENT.profile}
             title={t("settings.editProfile")}
+            theme={theme}
+            isDarkMode={isDarkMode}
             onPress={() => navigation.navigate("ProfileDetailScreen", { username: userInfo.username })}
           />
-          <SettingItem
-            icon="color-palette-outline"
+          <SettingTile
+            icon="color-palette"
+            color={ACCENT.profileTheme}
             title={t("profileTheme.title", "Giao diện hồ sơ")}
+            theme={theme}
+            isDarkMode={isDarkMode}
             onPress={() => navigation.navigate("ProfileCustomizerScreen")}
           />
-          <SettingItem
-            icon="lock-closed-outline"
+          <SettingTile
+            icon="lock-closed"
+            color={ACCENT.security}
             title={t("settings.security")}
+            theme={theme}
+            isDarkMode={isDarkMode}
             onPress={() => navigation.navigate("SecurityScreen")}
           />
-          <SettingItem
-            icon="notifications-outline"
+          <SettingTile
+            icon="notifications"
+            color={ACCENT.notifications}
             title={t("settings.notifications")}
+            theme={theme}
+            isDarkMode={isDarkMode}
             onPress={() => navigation.navigate("NotificationSettingsScreen")}
           />
-          <SettingItem
-            icon="school-outline"
+          <SettingTile
+            icon="school"
+            color={ACCENT.verification}
             title={t("settings.studentVerification", "Xác minh học sinh")}
+            theme={theme}
+            isDarkMode={isDarkMode}
             onPress={() => navigation.navigate("StudentVerificationScreen")}
           />
-        </SettingSection>
+          <SettingTile
+            icon="ban"
+            color={ACCENT.blocked}
+            title={t("settings.blockedUsers")}
+            theme={theme}
+            isDarkMode={isDarkMode}
+            onPress={() => navigation.navigate("BlockedUsersScreen")}
+          />
+        </View>
 
-        {/* App Section */}
-        <SettingSection title={t("settings.application")} theme={theme}>
+        {/* Appearance */}
+        <SettingSection icon="color-wand-outline" color={ACCENT.theme} title={t("settings.groupAppearance")} theme={theme} isDarkMode={isDarkMode}>
           {/* Theme dropdown */}
-          <View style={[styles.dropdownRow, { borderBottomColor: theme.border }]}>
+          <View style={[styles.dropdownRow, { borderBottomColor: isDarkMode ? "#282B34" : "#F1F5F9" }]}>
             <View style={styles.settingItemLeft}>
-              <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground }]}>
-                <Ionicons name="color-palette-outline" size={20} color={theme.primary} />
+              <View style={[styles.settingItemIcon, { backgroundColor: tint(ACCENT.theme, isDarkMode) }]}>
+                <Ionicons name="color-palette-outline" size={20} color={ACCENT.theme} />
               </View>
-              <Text style={[styles.settingItemText, { color: theme.text }]}>{t("settings.theme")}</Text>
+              <Text style={[styles.settingItemText, { color: theme.text, marginLeft: 12 }]}>{t("settings.theme")}</Text>
             </View>
             <Dropdown
               options={themeOptions}
@@ -324,13 +331,29 @@ export default function SettingsScreen({ navigation }) {
             />
           </View>
 
+          <SettingItem
+            icon="apps-outline"
+            title={t("settings.appIcon", "Biểu tượng ứng dụng")}
+            onPress={() => navigation.navigate("AppIconScreen")}
+          />
+          <SettingItem
+            icon="sparkles-outline"
+            title={t("settings.liquidGlassEffect")}
+            isSwitch
+            value={liquidGlassEnabled}
+            onPress={setLiquidGlassEnabled}
+          />
+        </SettingSection>
+
+        {/* Language and content */}
+        <SettingSection icon="globe-outline" color={ACCENT.language} title={t("settings.groupLanguage")} theme={theme} isDarkMode={isDarkMode}>
           {/* Language dropdown */}
-          <View style={[styles.dropdownRow, { borderBottomColor: theme.border }]}>
+          <View style={[styles.dropdownRow, { borderBottomColor: isDarkMode ? "#282B34" : "#F1F5F9" }]}>
             <View style={styles.settingItemLeft}>
-              <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground }]}>
-                <Ionicons name="language-outline" size={20} color={theme.primary} />
+              <View style={[styles.settingItemIcon, { backgroundColor: tint(ACCENT.language, isDarkMode) }]}>
+                <Ionicons name="language-outline" size={20} color={ACCENT.language} />
               </View>
-              <Text style={[styles.settingItemText, { color: theme.text }]}>{t("settings.language")}</Text>
+              <Text style={[styles.settingItemText, { color: theme.text, marginLeft: 12 }]}>{t("settings.language")}</Text>
             </View>
             <Dropdown
               options={[
@@ -355,12 +378,12 @@ export default function SettingsScreen({ navigation }) {
           </View>
 
           {/* AI Translation Language dropdown */}
-          <View style={[styles.dropdownRow, { borderBottomColor: theme.border, justifyContent: "space-between" }]}>
+          <View style={[styles.dropdownRow, { borderBottomColor: isDarkMode ? "#282B34" : "#F1F5F9", justifyContent: "space-between" }]}>
             <View style={[styles.settingItemLeft, { minWidth: 0, marginRight: 8 }]}>
-              <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground }]}>
-                <Ionicons name="sparkles-outline" size={20} color={theme.primary} />
+              <View style={[styles.settingItemIcon, { backgroundColor: tint(ACCENT.aiTranslate, isDarkMode) }]}>
+                <Ionicons name="sparkles-outline" size={20} color={ACCENT.aiTranslate} />
               </View>
-              <Text style={[styles.settingItemText, { color: theme.text }]} numberOfLines={1} ellipsizeMode="tail">
+              <Text style={[styles.settingItemText, { color: theme.text, marginLeft: 12 }]} numberOfLines={2}>
                 {t("settings.aiTranslate")}
               </Text>
             </View>
@@ -378,7 +401,7 @@ export default function SettingsScreen({ navigation }) {
                 });
               }}
               style={{ borderWidth: 0, paddingVertical: 0, paddingHorizontal: 0, borderRadius: 0, backgroundColor: "transparent", maxWidth: "100%" }}
-              containerStyle={{ marginVertical: 0, alignItems: "flex-end", flexShrink: 1, maxWidth: "52%" }}
+              containerStyle={{ marginVertical: 0, alignItems: "flex-end", flexShrink: 1, maxWidth: "46%" }}
               textStyle={{ color: theme.subText, fontSize: 15, textAlign: "right" }}
               modalTitle={t("settings.aiTranslate")}
             />
@@ -386,37 +409,65 @@ export default function SettingsScreen({ navigation }) {
 
           <SettingItem
             icon="play-circle-outline"
+            color={ACCENT.autoplay}
             title={t("settings.autoplayVideos")}
             isSwitch
             value={autoplayVideos}
             onPress={setAutoplayVideos}
           />
-          <SettingItem
-            icon="sparkles-outline"
-            title={t("settings.liquidGlassEffect")}
-            isSwitch
-            value={liquidGlassEnabled}
-            onPress={setLiquidGlassEnabled}
-          />
+        </SettingSection>
+
+        {/* Chat and background use (Android only; the section hides itself when empty) */}
+        <SettingSection icon="chatbubbles-outline" color={ACCENT.bubble} title={t("settings.groupNotifications")} theme={theme} isDarkMode={isDarkMode}>
+          {bubbleChatAvailable && (
+            <SettingItem
+              icon="chatbubble-ellipses-outline"
+              color={ACCENT.bubble}
+              title={t("settings.bubbleChat")}
+              subtitle={t("settings.bubbleChatDesc")}
+              isSwitch
+              value={bubbleChatOn}
+              onPress={toggleBubbleChat}
+            />
+          )}
+          {batteryApi && (
+            <SettingItem
+              icon="battery-charging-outline"
+              color={ACCENT.battery}
+              title={t("settings.batteryBackground")}
+              subtitle={batteryIgnoring ? t("settings.batteryBackgroundOn") : t("settings.batteryBackgroundOff")}
+              chevron={!batteryIgnoring}
+              onPress={() => {
+                if (!batteryIgnoring) batteryApi.request();
+              }}
+            />
+          )}
+          {batteryApi && (
+            <SettingItem
+              icon="alarm-outline"
+              color={ACCENT.remind}
+              title={t("settings.batteryRemind")}
+              subtitle={t("settings.batteryRemindDesc")}
+              isSwitch
+              value={batteryRemind}
+              onPress={toggleBatteryRemind}
+            />
+          )}
+        </SettingSection>
+
+        {/* App */}
+        <SettingSection icon="apps-outline" color={ACCENT.about} title={t("settings.groupApp")} theme={theme} isDarkMode={isDarkMode}>
           <SettingItem
             icon="phone-portrait-outline"
+            color={ACCENT.shake}
             title={t("settings.shakeToReport")}
             isSwitch
             value={shakeToReportEnabled}
             onPress={setShakeToReportEnabled}
           />
           <SettingItem
-            icon="apps-outline"
-            title={t("settings.appIcon", "Biểu tượng ứng dụng")}
-            onPress={() => navigation.navigate("AppIconScreen")}
-          />
-          <SettingItem
-            icon="ban-outline"
-            title={t("settings.blockedUsers")}
-            onPress={() => navigation.navigate("BlockedUsersScreen")}
-          />
-          <SettingItem
             icon="cloud-download-outline"
+            color={ACCENT.updates}
             title={t("settings.appUpdates", "Cập nhật ứng dụng")}
             value={
               runningUpdate.isOtaActive && runningUpdate.activeBuildNumber
@@ -427,6 +478,7 @@ export default function SettingsScreen({ navigation }) {
           />
           <SettingItem
             icon="information-circle-outline"
+            color={ACCENT.about}
             title={t("settings.about")}
             onPress={() => navigation.navigate("AboutScreen")}
             onLongPress={() => navigation.navigate("EasterEggScreen")}
@@ -435,6 +487,7 @@ export default function SettingsScreen({ navigation }) {
           {devMode && (
             <SettingItem
               icon="terminal-outline"
+              color={ACCENT.debug}
               title={t("settings.debugConsole")}
               onPress={() => navigation.navigate("DevConsoleScreen")}
               lastItem
@@ -517,22 +570,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderRadius: 22,
-    padding: 20,
+    borderWidth: 1,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
     marginHorizontal: 16,
     marginBottom: 20,
     overflow: "hidden",
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.2,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 6,
   },
   gradientCircle1: {
     position: "absolute",
     width: 130,
     height: 130,
     borderRadius: 65,
-    backgroundColor: "rgba(255,255,255,0.07)",
+    backgroundColor: "rgba(34,197,94,0.10)",
     top: -40,
     right: 60,
   },
@@ -541,7 +591,7 @@ const styles = StyleSheet.create({
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: "rgba(245,158,11,0.10)",
     bottom: -30,
     right: -10,
   },
@@ -549,7 +599,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "rgba(34,197,94,0.15)",
     borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -563,17 +613,39 @@ const styles = StyleSheet.create({
   },
   gradientBadgeText: {
     fontSize: 11,
-    fontWeight: "600",
-    color: "#C7F5D7",
+    fontWeight: "700",
+    color: "#16A34A",
     letterSpacing: 0.3,
   },
   gradientTitle: {
-    fontSize: 19,
+    fontSize: 20,
     fontWeight: "800",
-    color: "#FFFFFF",
     marginBottom: 4,
   },
-  gradientSubtitle: { fontSize: 13, color: "rgba(199,245,215,0.85)", lineHeight: 18 },
+  gradientSubtitle: { fontSize: 13, lineHeight: 18 },
+  gradientAvatarRing: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    borderWidth: 2.5,
+    borderColor: "#22C55E",
+    padding: 2,
+    marginLeft: 12,
+  },
+  gradientAvatar: { width: "100%", height: "100%", borderRadius: 28, backgroundColor: "#D1D5DB" },
+  gradientAvatarBadge: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#22C55E",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   gradientIconWrap: {
     width: 54,
     height: 54,
@@ -589,16 +661,47 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 24,
   },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-    marginBottom: 8,
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 10,
     marginLeft: 4,
   },
-  settingSection: {
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  tilesGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginHorizontal: 16,
+    marginBottom: 24,
+  },
+  tile: {
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
+    padding: 14,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+  tileTitle: { fontSize: 14, fontWeight: "700", marginBottom: 2 },
+  tileSubtitle: { fontSize: 11, fontWeight: "500" },
+  settingSection: {
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
@@ -619,15 +722,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   settingItemIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
   },
   settingItemText: {
-    fontSize: 16,
-    marginLeft: 12,
+    fontSize: 15,
+    fontWeight: "600",
     flexShrink: 1,
   },
   settingItemRight: {

@@ -6,7 +6,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   Image,
-  Dimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,12 +16,25 @@ import { useTranslation } from "react-i18next";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
 
-const { width } = Dimensions.get("window");
-// 3 columns: paddingHorizontal 16 on each side (32), plus 8px gap between each card (8 * 2 = 16)
+const NUM_COLUMNS = 3;
 const CARD_GAP = 8;
-const cardWidth = Math.floor((width - 32 - CARD_GAP * 2) / 3);
 
 const FEATURE_CARDS = [
+  {
+    id: "confession",
+    titleKey: "exploreScreen.confession",
+    descKey: "exploreScreen.confessionDesc",
+    defaultTitle: "CBH Confession",
+    defaultDesc: "Gửi tâm sự ẩn danh lên fanpage CBH Youth Online",
+    icon: "mail",
+    watermarkIcon: "heart-outline",
+    color: "#E11D48",
+    lightBg: "#FFF1F2",
+    lightBorder: "#FFE4E6",
+    darkBg: "#2B121B",
+    darkBorder: "#4A1D2D",
+    route: "ConfessionScreen",
+  },
   {
     id: "examDocuments",
     titleKey: "exploreScreen.examDocuments",
@@ -51,7 +63,22 @@ const FEATURE_CARDS = [
     lightBorder: "#DBEAFE",
     darkBg: "#112038",
     darkBorder: "#193155",
-    route: null,
+    route: "ScoreLookupScreen",
+  },
+  {
+    id: "timetable",
+    titleKey: "exploreScreen.timetable",
+    descKey: "exploreScreen.timetableDesc",
+    defaultTitle: "Thời khóa biểu",
+    defaultDesc: "Giờ vào lớp, tiết hiện tại và tiết kế tiếp",
+    icon: "time",
+    watermarkIcon: "calendar-outline",
+    color: "#0EA5E9",
+    lightBg: "#F0F9FF",
+    lightBorder: "#E0F2FE",
+    darkBg: "#0F2230",
+    darkBorder: "#16384D",
+    route: "TimetableScreen",
   },
   {
     id: "findUniversities",
@@ -115,10 +142,22 @@ const FEATURE_CARDS = [
   },
 ];
 
+const FEATURE_CARD_ROWS = [];
+for (let i = 0; i < FEATURE_CARDS.length; i += NUM_COLUMNS) {
+  const row = FEATURE_CARDS.slice(i, i + NUM_COLUMNS);
+  while (row.length < NUM_COLUMNS) {
+    row.push(null);
+  }
+  FEATURE_CARD_ROWS.push(row);
+}
+
 const ExploreScreen = ({ navigation, isTab = false, scrollTriggerRef }) => {
   const insets = useSafeAreaInsets();
   const { theme, isDarkMode } = useTheme();
-  useStatusBarStyle("light-content", "transparent");
+  useStatusBarStyle(
+    isDarkMode ? "light-content" : "dark-content",
+    "transparent"
+  );
   const { t } = useTranslation();
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollViewRef = useRef(null);
@@ -369,84 +408,96 @@ const ExploreScreen = ({ navigation, isTab = false, scrollTriggerRef }) => {
             </LinearGradient>
           </View>
 
-          {/* 6 Feature Cards Grid */}
+          {/* Feature Cards Grid (3 columns) */}
           <View style={styles.gridContainer}>
-            {FEATURE_CARDS.map((card) => {
-              const bg = isDarkMode ? card.darkBg : card.lightBg;
-              const border = isDarkMode ? card.darkBorder : card.lightBorder;
+            {FEATURE_CARD_ROWS.map((row, rowIndex) => (
+              <View key={`row-${rowIndex}`} style={styles.gridRow}>
+                {row.map((card, colIndex) => {
+                  if (!card) {
+                    return (
+                      <View
+                        key={`spacer-${rowIndex}-${colIndex}`}
+                        style={styles.gridSpacer}
+                      />
+                    );
+                  }
 
-              return (
-                <TouchableOpacity
-                  key={card.id}
-                  style={[
-                    styles.featureCard,
-                    {
-                      width: cardWidth,
-                      backgroundColor: bg,
-                      borderColor: border,
-                    },
-                  ]}
-                  onPress={() => handleCardPress(card)}
-                  activeOpacity={0.75}
-                >
-                  {/* Faint Background Watermark Illustration */}
-                  <View style={styles.cardWatermarkWrapper}>
-                    <Ionicons
-                      name={card.watermarkIcon}
-                      size={54}
-                      color={card.color}
-                      style={{ opacity: isDarkMode ? 0.07 : 0.09 }}
-                    />
-                  </View>
+                  const bg = isDarkMode ? card.darkBg : card.lightBg;
+                  const border = isDarkMode ? card.darkBorder : card.lightBorder;
 
-                  {/* Top Colored Icon Badge */}
-                  <View
-                    style={[
-                      styles.cardIconBadge,
-                      { backgroundColor: card.color },
-                    ]}
-                  >
-                    <Ionicons name={card.icon} size={22} color="#FFFFFF" />
-                  </View>
-
-                  {/* Title & Description */}
-                  <View style={styles.cardContent}>
-                    <Text
+                  return (
+                    <TouchableOpacity
+                      key={card.id}
                       style={[
-                        styles.cardTitle,
-                        { color: isDarkMode ? "#F9FAFB" : "#111827" },
+                        styles.featureCard,
+                        {
+                          backgroundColor: bg,
+                          borderColor: border,
+                        },
                       ]}
-                      numberOfLines={2}
+                      onPress={() => handleCardPress(card)}
+                      activeOpacity={0.75}
                     >
-                      {t(card.titleKey, card.defaultTitle)}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.cardDesc,
-                        { color: isDarkMode ? "#9CA3AF" : "#6B7280" },
-                      ]}
-                      numberOfLines={3}
-                    >
-                      {t(card.descKey, card.defaultDesc)}
-                    </Text>
-                  </View>
+                      {/* Faint Background Watermark Illustration */}
+                      <View style={styles.cardWatermarkWrapper}>
+                        <Ionicons
+                          name={card.watermarkIcon}
+                          size={54}
+                          color={card.color}
+                          style={{ opacity: isDarkMode ? 0.07 : 0.09 }}
+                        />
+                      </View>
 
-                  {/* Bottom Circular Forward Button */}
-                  <View
-                    style={[
-                      styles.cardArrowCircle,
-                      { backgroundColor: card.color },
-                    ]}
-                  >
-                    <Ionicons
-                      name="arrow-forward"
-                      size={12}
-                      color="#FFFFFF"
-                    />
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
+                      {/* Top Colored Icon Badge */}
+                      <View
+                        style={[
+                          styles.cardIconBadge,
+                          { backgroundColor: card.color },
+                        ]}
+                      >
+                        <Ionicons name={card.icon} size={22} color="#FFFFFF" />
+                      </View>
+
+                      {/* Title & Description */}
+                      <View style={styles.cardContent}>
+                        <Text
+                          style={[
+                            styles.cardTitle,
+                            { color: isDarkMode ? "#F9FAFB" : "#111827" },
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {t(card.titleKey, card.defaultTitle)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.cardDesc,
+                            { color: isDarkMode ? "#9CA3AF" : "#6B7280" },
+                          ]}
+                          numberOfLines={3}
+                        >
+                          {t(card.descKey, card.defaultDesc)}
+                        </Text>
+                      </View>
+
+                      {/* Bottom Circular Forward Button */}
+                      <View
+                        style={[
+                          styles.cardArrowCircle,
+                          { backgroundColor: card.color },
+                        ]}
+                      >
+                        <Ionicons
+                          name="arrow-forward"
+                          size={12}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ))}
           </View>
         </Animated.ScrollView>
       </AndroidGlassBackdrop>
@@ -627,18 +678,24 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   gridContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
     paddingHorizontal: 16,
     marginTop: 14,
+    gap: 10,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: CARD_GAP,
+  },
+  gridSpacer: {
+    flex: 1,
   },
   featureCard: {
+    flex: 1,
+    minWidth: 0,
     height: 180,
     borderRadius: 16,
     borderWidth: 1,
     padding: 10,
-    marginBottom: 10,
     justifyContent: "space-between",
     position: "relative",
     overflow: "hidden",

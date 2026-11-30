@@ -1,0 +1,1 @@
+-keep class cyo.hmy.en.bubble.** { *; }

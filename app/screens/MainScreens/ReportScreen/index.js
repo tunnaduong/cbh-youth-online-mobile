@@ -1,4 +1,6 @@
 import React, { useState, useRef } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
+import BannerWatermark from "../../../components/BannerWatermark";
 import {
   View,
   Text,
@@ -15,6 +17,7 @@ import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
+import { tint } from "../../../components/settings/SettingsUI";
 
 const STEPS = [
   { id: 1, titleKey: "report.step1" },
@@ -26,12 +29,14 @@ const VIOLATION_TYPES = [
   {
     id: "student",
     icon: "person",
+    accent: "#3B82F6",
     titleKey: "report.studentViolation",
     descKey: "report.studentViolationDesc",
   },
   {
     id: "class",
     icon: "people",
+    accent: "#8B5CF6",
     titleKey: "report.classViolation",
     descKey: "report.classViolationDesc",
   },
@@ -48,11 +53,14 @@ function StepIndicator({ currentStep, theme, isDarkMode, t }) {
                 styles.stepNumber,
                 {
                   backgroundColor:
-                    step.id <= currentStep
-                      ? theme.primary
-                      : isDarkMode
-                      ? "#374151"
-                      : "#E5E5E5",
+                    step.id <= currentStep ? theme.primary : theme.iconBackground,
+                },
+                step.id === currentStep && {
+                  borderWidth: 4,
+                  borderColor: tint("#22C55E", isDarkMode),
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
                 },
               ]}
             >
@@ -76,8 +84,8 @@ function StepIndicator({ currentStep, theme, isDarkMode, t }) {
               style={[
                 styles.stepText,
                 {
-                  color:
-                    step.id <= currentStep ? theme.primary : theme.subText,
+                  color: step.id <= currentStep ? theme.text : theme.subText,
+                  fontWeight: step.id === currentStep ? "700" : "500",
                 },
               ]}
             >
@@ -90,11 +98,7 @@ function StepIndicator({ currentStep, theme, isDarkMode, t }) {
                 styles.stepLine,
                 {
                   backgroundColor:
-                    step.id < currentStep
-                      ? theme.primary
-                      : isDarkMode
-                      ? "#374151"
-                      : "#E5E5E5",
+                    step.id < currentStep ? theme.primary : theme.iconBackground,
                 },
               ]}
             />
@@ -149,38 +153,7 @@ export default function ReportScreen({ navigation, route }) {
         pointerEvents="none"
       />
       {/* Floating header */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.floatingHeader, { height: headerHeight }]}
-      >
-        <View
-          style={{
-            paddingTop: Platform.OS === "ios" ? 12 : insets.top + 8,
-            paddingBottom: 8,
-            paddingHorizontal: 16,
-            flexDirection: "row",
-            alignItems: "center",
-          }}
-        >
-          <View style={{ width: 44 }}>
-            <LiquidButton
-              providerId="ReportStep1"
-              size={44}
-              scrollY={scrollY}
-              onPress={() => navigation.goBack()}
-            >
-              <Ionicons name="chevron-back" size={24} color={theme.primary} />
-            </LiquidButton>
-          </View>
-          <Animated.Text
-            style={[styles.headerTitle, { color: theme.primary, flex: 1, textAlign: "center", opacity: titleOpacity }]}
-            numberOfLines={1}
-          >
-            {t("report.createReport")}
-          </Animated.Text>
-          <View style={{ width: 44 }} />
-        </View>
-      </View>
+      <FloatingScreenHeader topInset={Platform.OS === "ios" ? 0 : undefined} title={t("report.createReport")} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <AndroidGlassBackdrop providerId="ReportStep1" style={{ flex: 1 }}>
       <Animated.ScrollView
@@ -201,22 +174,20 @@ export default function ReportScreen({ navigation, route }) {
           style={[
             styles.warningBanner,
             {
-              backgroundColor: isDarkMode
-                ? "rgba(255,193,7,0.18)"
-                : "rgba(255,193,7,0.10)",
-              borderLeftColor: "#FFC107",
+              backgroundColor: tint("#F59E0B", isDarkMode),
+              borderColor: isDarkMode ? "rgba(245,158,11,0.35)" : "rgba(245,158,11,0.3)",
             },
           ]}
         >
           <Ionicons
-            name="alert-circle-outline"
+            name="alert-circle"
             size={20}
-            color={isDarkMode ? "#FFC107" : "#856404"}
+            color={isDarkMode ? "#FBBF24" : "#B45309"}
           />
           <Text
             style={[
               styles.warningText,
-              { color: isDarkMode ? "#fef3c7" : "#856404" },
+              { color: isDarkMode ? "#FDE68A" : "#92400E" },
             ]}
           >
             {t("report.previewMode")}
@@ -234,6 +205,7 @@ export default function ReportScreen({ navigation, route }) {
           end={{ x: 1, y: 1 }}
           style={styles.gradientCard}
         >
+          <BannerWatermark icon="megaphone" color="#FFFFFF" size={140} />
           <View style={{ flex: 1 }}>
             <Text style={styles.gradientTitle}>
               {t("report.reportViolation")}
@@ -243,7 +215,7 @@ export default function ReportScreen({ navigation, route }) {
             </Text>
           </View>
           <View style={styles.gradientIconWrap}>
-            <Ionicons name="warning" size={28} color="#FFFFFF" />
+            <Ionicons name="megaphone" size={28} color="#FFFFFF" />
           </View>
         </LinearGradient>
 
@@ -269,16 +241,10 @@ export default function ReportScreen({ navigation, route }) {
               styles.card,
               {
                 backgroundColor:
-                  selectedType === type.id
-                    ? isDarkMode
-                      ? "#1a3d28"
-                      : "#E8F8E5"
-                    : isDarkMode
-                    ? "rgba(255,255,255,0.04)"
-                    : "#FFFFFF",
+                  selectedType === type.id ? tint(type.accent, isDarkMode) : theme.surface,
                 borderColor:
-                  selectedType === type.id ? theme.primary : theme.border,
-                borderWidth: selectedType === type.id ? 2 : 1,
+                  selectedType === type.id ? type.accent : isDarkMode ? "#282B34" : "#E2E8F0",
+                borderWidth: selectedType === type.id ? 1.5 : StyleSheet.hairlineWidth,
                 // Android's `elevation` shadow is always rendered dark/black,
                 // ignoring shadowColor. Against a dark theme background
                 // that shadow shows through as a stray black smudge around
@@ -287,8 +253,7 @@ export default function ReportScreen({ navigation, route }) {
                 // looks like a normal drop shadow). The border already
                 // gives the card definition, so just drop the shadow in
                 // dark mode instead.
-                ...(isDarkMode ? { elevation: 0, shadowOpacity: 0 } : null),
-              },
+                              },
             ]}
             onPress={() => setSelectedType(type.id)}
             activeOpacity={0.75}
@@ -297,16 +262,11 @@ export default function ReportScreen({ navigation, route }) {
               style={[
                 styles.cardIcon,
                 {
-                  backgroundColor:
-                    selectedType === type.id
-                      ? theme.primary + "26"
-                      : isDarkMode
-                      ? "#374151"
-                      : "#F3FDF1",
+                  backgroundColor: tint(type.accent, isDarkMode),
                 },
               ]}
             >
-              <Ionicons name={type.icon} size={24} color={theme.primary} />
+              <Ionicons name={type.icon} size={24} color={type.accent} />
             </View>
             <View style={styles.cardContent}>
               <Text style={[styles.cardTitle, { color: theme.text }]}>
@@ -322,8 +282,8 @@ export default function ReportScreen({ navigation, route }) {
             {selectedType === type.id && (
               <Ionicons
                 name="checkmark-circle"
-                size={22}
-                color={theme.primary}
+                size={24}
+                color={type.accent}
               />
             )}
           </TouchableOpacity>
@@ -377,9 +337,9 @@ const styles = StyleSheet.create({
   warningBanner: {
     flexDirection: "row",
     alignItems: "center",
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    padding: 14,
     marginBottom: 14,
     gap: 10,
   },
@@ -387,14 +347,10 @@ const styles = StyleSheet.create({
   gradientCard: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 22,
-    padding: 20,
+    borderRadius: 24,
+    padding: 22,
     marginBottom: 6,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
+    overflow: "hidden",
   },
   gradientTitle: {
     fontSize: 20,
@@ -404,10 +360,12 @@ const styles = StyleSheet.create({
   },
   gradientSubtitle: { fontSize: 13, color: "#C7F5D7" },
   gradientIconWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 6,
+    borderColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(255,255,255,0.2)",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -418,9 +376,9 @@ const styles = StyleSheet.create({
   },
   stepItem: { alignItems: "center", flex: 1 },
   stepNumber: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 4,
@@ -434,19 +392,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     padding: 16,
-    borderRadius: 18,
+    borderRadius: 20,
     marginBottom: 12,
     borderWidth: 1,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
   },
   cardIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: "center",
     alignItems: "center",
     marginRight: 14,
@@ -464,13 +417,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 16,
-    borderRadius: 30,
+    borderRadius: 999,
     gap: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 4,
   },
   continueButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
 });

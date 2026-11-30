@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, useContext } from "react";
+import { AuthContext } from "../../../contexts/AuthContext";
 import {
   View,
   Text,
@@ -129,6 +130,7 @@ export default function SearchScreen({ navigation, route }) {
   const inset = useSafeAreaInsets();
   const { theme, isDarkMode } = useTheme();
   const { t } = useTranslation();
+  const { blockedUsers } = useContext(AuthContext);
 
   const [query, setQuery] = useState(route?.params?.initialQuery || "");
   const [results, setResults] = useState({ users: [], posts: [] });
@@ -298,8 +300,11 @@ export default function SearchScreen({ navigation, route }) {
 
   const allFlatItems = useMemo(() => {
     if (!query.trim() || loading) return [];
-    const users = results.users || [];
-    const posts = results.posts || [];
+    // The API already hides blocked users; this also covers a block made
+    // after the results were fetched and any stale server response.
+    const blocked = new Set(blockedUsers || []);
+    const users = (results.users || []).filter((u) => !blocked.has(u?.username));
+    const posts = (results.posts || []).filter((p) => !blocked.has(p?.author?.username));
     if (hasSearched && !users.length && !posts.length) return [];
 
     const items = [];
@@ -365,7 +370,7 @@ export default function SearchScreen({ navigation, route }) {
     }
 
     return items;
-  }, [query, loading, results.users, results.posts, hasSearched, activeFilter, hashtagTag, t]);
+  }, [query, loading, results.users, results.posts, blockedUsers, hasSearched, activeFilter, hashtagTag, t]);
 
   const displayedItems = useMemo(
     () => allFlatItems.slice(0, visibleCount),
@@ -628,13 +633,13 @@ export default function SearchScreen({ navigation, route }) {
             style={[
               styles.backButton,
               {
-                backgroundColor: isDarkMode ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)",
-                borderColor: isDarkMode ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.06)",
+                backgroundColor: isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)",
+                borderColor: "transparent",
               },
             ]}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           >
-            <Ionicons name="chevron-back" color={theme.text} size={22} />
+            <Ionicons name="chevron-back" color={isDarkMode ? "#4ADE80" : "#15803D"} size={22} />
           </TouchableOpacity>
 
           {/* Plain Solid Pill Input Field (Matching Filter Pill styling without liquid glass) */}

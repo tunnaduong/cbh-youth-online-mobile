@@ -27,7 +27,7 @@
       "buildNumber": "1151",
       "appleTeamId": "62H5L8QDTS",
       "infoPlist": {
-        "NSCameraUsageDescription": "Cho phép CBH Youth Online truy cập camera của bạn để chụp ảnh",
+        "NSCameraUsageDescription": "Cho phép CBH Youth Online truy cập camera của bạn để chụp ảnh và thực hiện cuộc gọi video",
         "NSPhotoLibraryUsageDescription": "Cho phép CBH Youth Online truy cập thư viện ảnh của bạn",
         "ITSAppUsesNonExemptEncryption": false,
         "UIFileSharingEnabled": true,
@@ -47,7 +47,8 @@
           "UIApplicationSupportsMultipleScenes": false,
           "UISceneConfigurations": {}
         },
-        "NSMicrophoneUsageDescription": "Cho ph?p CBH Youth Online truy c?p microphone c?a b?n ?? th?c hi?n cu?c g?i tho?i v? video"
+        "UIBackgroundModes": ["voip", "audio"],
+        "NSMicrophoneUsageDescription": "Cho phép CBH Youth Online truy cập microphone của bạn để thực hiện cuộc gọi thoại và video"
       },
       "associatedDomains": [
         "applinks:chuyenbienhoa.com",
@@ -65,7 +66,11 @@
         "FOREGROUND_SERVICE",
         "RECORD_AUDIO",
         "MODIFY_AUDIO_SETTINGS",
-        "CAMERA"
+        "CAMERA",
+        "FOREGROUND_SERVICE_CAMERA",
+        "FOREGROUND_SERVICE_MICROPHONE",
+        "BLUETOOTH",
+        "BLUETOOTH_CONNECT"
       ],
       "intentFilters": [
         {
@@ -103,6 +108,21 @@
           ]
         },
         {
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "https",
+              "host": "chuyenbienhoa.com",
+              "pathPrefix": "/email/verify/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
+          "autoVerify": true
+        },
+        {
           "action": "SEND",
           "data": [
             {
@@ -131,9 +151,9 @@
       "eas": {
         "projectId": "172eec8c-8c58-453c-a375-258412496e09"
       },
-      "minNativeBuild": 1076
+      "minNativeBuild": 1193
     },
-    "runtimeVersion": "7.4.10",
+    "runtimeVersion": "7.5.0",
     "updates": {
       "enabled": true,
       "url": "https://api.chuyenbienhoa.com/v1.0/ota/manifest",
@@ -141,12 +161,19 @@
       "fallbackToCacheTimeout": 0,
       "disableAntiBrickingMeasures": false,
       "requestHeaders": {
-        "expo-channel-name": "production"
+        "expo-channel-name": "preview"
       }
     },
     "plugins": [
       "./plugins/withNativeTweaks",
       "react-native-compressor",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Cho phép CBH Youth Online truy cập camera để gọi video",
+          "microphonePermission": "Cho phép CBH Youth Online truy cập microphone để gọi thoại và video"
+        }
+      ],
       [
         "expo-splash-screen",
         {

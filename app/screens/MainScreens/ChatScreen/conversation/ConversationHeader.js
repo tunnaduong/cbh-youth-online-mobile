@@ -27,8 +27,10 @@ const ConversationHeader = ({
   onPressTitle,
   onOptions,
   onCall,
+  onVideoCall,
   canCall = true,
   hasCustomBackground = false,
+  inBubble = false,
 }) => {
   const { theme, isDarkMode } = useTheme();
   const { t } = useTranslation();
@@ -59,19 +61,30 @@ const ConversationHeader = ({
   // Common header content row
   const headerContentRow = (
     <View pointerEvents="box-none" style={styles.row}>
-      <LiquidButton
-        size={40}
-        forceNoGlass
-        backgroundColor="transparent"
-        onPress={onBack}
-        accessibilityLabel={t("chatConversation.back")}
-      >
-        <Ionicons
-          name="chevron-back"
-          size={26}
-          color={hasCustomBackground ? theme.primary : primaryAccent}
-        />
-      </LiquidButton>
+      {inBubble ? (
+        // Plain button: the glass button's native view is not available in the
+        // bubble's process, which left the header without a back button.
+        <TouchableOpacity
+          onPress={onBack}
+          activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={t("chatConversation.back")}
+          style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)" }}
+        >
+          <Ionicons name="chevron-back" size={22} color={isDarkMode ? "#4ADE80" : "#15803D"} />
+        </TouchableOpacity>
+      ) : (
+        <LiquidButton
+          size={40}
+          forceNoGlass
+          backgroundColor={isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)"}
+          onPress={onBack}
+          accessibilityLabel={t("chatConversation.back")}
+        >
+          <Ionicons name="chevron-back" size={22} color={isDarkMode ? "#4ADE80" : "#15803D"} />
+        </LiquidButton>
+      )}
 
       <TouchableOpacity
         activeOpacity={0.7}
@@ -165,32 +178,39 @@ const ConversationHeader = ({
       <View style={styles.actionsRow}>
         {canCall && (
         <LiquidButton
-          size={38}
+          size={40}
           forceNoGlass
-          backgroundColor="transparent"
+          backgroundColor={isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)"}
           onPress={handleCallPress}
           accessibilityLabel={t("chatConversation.call", "Cuộc gọi")}
         >
-          <Ionicons
-            name="call-outline"
-            size={22}
-            color={hasCustomBackground ? theme.primary : primaryAccent}
-          />
+          <Ionicons name="call" size={19} color={isDarkMode ? "#4ADE80" : "#15803D"} />
         </LiquidButton>
       )}
+        {canCall && onVideoCall && (
+          <LiquidButton
+            size={38}
+            forceNoGlass
+            backgroundColor="transparent"
+            onPress={onVideoCall}
+            accessibilityLabel={t("call.videoCall", "Cuộc gọi video")}
+          >
+            <Ionicons
+              name="videocam-outline"
+              size={24}
+              color={hasCustomBackground ? theme.primary : primaryAccent}
+            />
+          </LiquidButton>
+        )}
 
         <LiquidButton
-          size={38}
+          size={40}
           forceNoGlass
-          backgroundColor="transparent"
+          backgroundColor={isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)"}
           onPress={onOptions}
           accessibilityLabel={t("chatConversation.optionsTitle")}
         >
-          <Ionicons
-            name="ellipsis-vertical"
-            size={22}
-            color={hasCustomBackground ? theme.primary : primaryAccent}
-          />
+          <Ionicons name="ellipsis-vertical" size={20} color={isDarkMode ? "#4ADE80" : "#15803D"} />
         </LiquidButton>
       </View>
     </View>
@@ -312,8 +332,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   name: {
-    fontSize: 16,
-    fontWeight: "600",
+    fontSize: 17,
+    fontWeight: "800",
   },
   subtitle: {
     fontSize: 12,
@@ -326,6 +346,8 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
+    marginRight: 8,
   },
 });
 

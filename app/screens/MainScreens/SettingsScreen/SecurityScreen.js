@@ -14,6 +14,7 @@ import {
   Image,
   Animated,
 } from "react-native";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
 import React, { useContext, useState, useRef, useEffect } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -28,71 +29,7 @@ import { useTranslation } from "react-i18next";
 import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 
-const SettingItem = ({
-  icon,
-  title,
-  description,
-  onPress,
-  value,
-  isSwitch,
-  chevron = true,
-  lastItem = false,
-  color,
-  theme,
-}) => (
-  <TouchableOpacity
-    style={[styles.settingItem, lastItem && styles.lastSettingItem, { borderBottomColor: theme.border }]}
-    onPress={onPress}
-    disabled={isSwitch}
-    activeOpacity={0.7}
-  >
-    <View style={[styles.settingItemLeft, description ? { alignItems: 'flex-start' } : null, { flex: 1 }]}>
-      <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground, marginTop: description ? 2 : 0 }]}>
-        <Ionicons name={icon} size={20} color={color === "#FF3B30" ? color : theme.primary} />
-      </View>
-      <View style={{ flex: 1, marginLeft: 12 }}>
-        <Text style={[styles.settingItemText, { marginLeft: 0, color: color || theme.text }]}>{title}</Text>
-        {description ? <Text style={{ fontSize: 12, color: theme.subText, marginTop: 2 }}>{description}</Text> : null}
-      </View>
-    </View>
-    {isSwitch ? (
-      <Switch
-        value={value}
-        onValueChange={onPress}
-        trackColor={{ true: theme.primary }}
-      />
-    ) : value ? (
-      <View style={styles.settingItemRight}>
-        <Text style={[styles.valueText, { color: theme.subText }]}>{value}</Text>
-        {chevron && (
-          <Ionicons name="chevron-forward" size={18} color={theme.subText} />
-        )}
-      </View>
-    ) : (
-      chevron && <Ionicons name="chevron-forward" size={18} color={theme.subText} />
-    )}
-  </TouchableOpacity>
-);
-
-const SettingSection = ({ title, children, titleColor, theme }) => {
-  const childrenArray = React.Children.toArray(children);
-
-  return (
-    <View style={styles.sectionWrapper}>
-      <Text style={[styles.sectionTitle, { color: titleColor || theme.primary }]}>
-        {title}
-      </Text>
-      <View style={[styles.settingSection, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        {childrenArray.map((child, index) =>
-          React.cloneElement(child, {
-            lastItem: index === childrenArray.length - 1,
-            theme,
-          })
-        )}
-      </View>
-    </View>
-  );
-};
+import { SettingItem, SettingSection } from "../../../components/settings/SettingsUI";
 
 export default function SecurityScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -346,40 +283,7 @@ export default function SecurityScreen({ navigation }) {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       
       {/* Floating header */}
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
-        }}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: theme.background,
-            opacity: headerBgOpacity,
-          }}
-        />
-        <View style={{ paddingTop: insets.top, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, height: 64 + insets.top }}>
-          <View style={{ width: 44 }}>
-            <LiquidButton size={44} scrollY={scrollY} providerId="SecurityScreen" onPress={() => navigation.goBack()}>
-              <Ionicons name="chevron-back" size={24} color={theme.primary} />
-            </LiquidButton>
-          </View>
-          <Animated.Text
-            style={[styles.headerTitle, {
-              color: theme.primary,
-              flex: 1,
-              textAlign: 'center',
-              opacity: headerTitleOpacity,
-            }]}
-            numberOfLines={1}
-          >
-            {t('security.title')}
-          </Animated.Text>
-          <View style={{ width: 44 }} />
-        </View>
-      </View>
+      <FloatingScreenHeader title={t('security.title')} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <LinearGradient
         colors={

@@ -1,4 +1,6 @@
 import React, { useState, useRef } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
+import BannerWatermark from "../../../components/BannerWatermark";
 import {
   View,
   Text,
@@ -25,6 +27,7 @@ import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
+import { tint } from "../../../components/settings/SettingsUI";
 // The Vietnamese strings themselves, not through t(): what is sent to the
 // server is Vietnamese whatever language the app is shown in.
 import vi from "../../../i18n/locales/vi.json";
@@ -124,7 +127,7 @@ function SelectedTag({ tag, onRemove, theme, isDarkMode }) {
       style={[
         styles.selectedTag,
         {
-          backgroundColor: isDarkMode ? "#064e3b" : "#F3FDF1",
+          backgroundColor: tint("#22C55E", isDarkMode),
           borderColor: theme.primary,
         },
       ]}
@@ -309,9 +312,7 @@ export default function Step2({ navigation, route }) {
                 styles.chip,
                 {
                   backgroundColor: isSelected
-                    ? isDarkMode
-                      ? "#064e3b"
-                      : "#F3FDF1"
+                    ? tint("#22C55E", isDarkMode)
                     : isDarkMode
                     ? "rgba(255,255,255,0.06)"
                     : "#F1F5F9",
@@ -419,8 +420,8 @@ export default function Step2({ navigation, route }) {
 
   const renderClassForm = () => (
     <>
-      <View style={[styles.sectionCard, { backgroundColor: isDarkMode ? "rgba(255,255,255,0.04)" : "#F8FAFC", borderColor: theme.border }]}>
-        <Text style={[styles.sectionCardTitle, { color: theme.primary }]}>
+      <View style={[styles.sectionCard, { backgroundColor: isDarkMode ? theme.surface ?? "rgba(255,255,255,0.04)" : theme.surface ?? "#F8FAFC", borderColor: theme.border }]}>
+        <Text style={[styles.sectionCardTitle, { color: theme.subText }]}>
           {t("report.classInfo")}
         </Text>
 
@@ -478,9 +479,7 @@ export default function Step2({ navigation, route }) {
                   {
                     backgroundColor:
                       cleanliness === status
-                        ? isDarkMode
-                          ? "#064e3b"
-                          : "#F3FDF1"
+                        ? tint("#22C55E", isDarkMode)
                         : isDarkMode
                         ? "rgba(255,255,255,0.06)"
                         : "#F1F5F9",
@@ -520,9 +519,7 @@ export default function Step2({ navigation, route }) {
                   {
                     backgroundColor:
                       uniform === status
-                        ? isDarkMode
-                          ? "#064e3b"
-                          : "#F3FDF1"
+                        ? tint("#22C55E", isDarkMode)
                         : isDarkMode
                         ? "rgba(255,255,255,0.06)"
                         : "#F1F5F9",
@@ -580,38 +577,7 @@ export default function Step2({ navigation, route }) {
         pointerEvents="none"
       />
       {/* Floating header */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.floatingHeader, { height: headerHeight }]}
-      >
-        <View
-          style={{
-            paddingTop: Platform.OS === "ios" ? 12 : insets.top + 8,
-            paddingBottom: 8,
-            paddingHorizontal: 16,
-            flexDirection: "row",
-            alignItems: "center",
-          }}
-        >
-          <View style={{ width: 44 }}>
-            <LiquidButton
-              providerId="ReportStep2"
-              size={44}
-              scrollY={scrollY}
-              onPress={() => navigation.goBack()}
-            >
-              <Ionicons name="chevron-back" size={24} color={theme.primary} />
-            </LiquidButton>
-          </View>
-          <Animated.Text
-            style={[styles.headerTitle, { color: theme.primary, flex: 1, textAlign: "center", opacity: titleOpacity }]}
-            numberOfLines={1}
-          >
-            {t("report.createReport")}
-          </Animated.Text>
-          <View style={{ width: 44 }} />
-        </View>
-      </View>
+      <FloatingScreenHeader topInset={Platform.OS === "ios" ? 0 : undefined} title={t("report.createReport")} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <AndroidGlassBackdrop providerId="ReportStep2" style={{ flex: 1 }}>
       <Animated.ScrollView
@@ -639,6 +605,7 @@ export default function Step2({ navigation, route }) {
           end={{ x: 1, y: 1 }}
           style={styles.gradientCard}
         >
+          <BannerWatermark icon="people" color="#FFFFFF" size={140} />
           <View style={{ flex: 1 }}>
             <Text style={styles.gradientTitle}>
               {t("report.reportViolation")}
@@ -646,7 +613,7 @@ export default function Step2({ navigation, route }) {
             <Text style={styles.gradientSubtitle}>{t("report.schoolName")}</Text>
           </View>
           <View style={styles.gradientIconWrap}>
-            <Ionicons name="warning" size={28} color="#FFFFFF" />
+            <Ionicons name={selectedViolationType === "class" ? "people" : "person"} size={28} color="#FFFFFF" />
           </View>
         </LinearGradient>
 
@@ -843,11 +810,6 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     padding: 20,
     marginBottom: 6,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
   },
   gradientTitle: {
     fontSize: 20,
@@ -886,15 +848,15 @@ const styles = StyleSheet.create({
   sectionCard: {
     borderRadius: 18,
     padding: 16,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     marginBottom: 16,
   },
-  sectionCardTitle: { fontSize: 16, fontWeight: "700", marginBottom: 14 },
+  sectionCardTitle: { fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 14 },
   inputContainer: { marginBottom: 18 },
-  label: { fontSize: 13, fontWeight: "500", marginBottom: 8 },
+  label: { fontSize: 13, fontWeight: "600", marginBottom: 8 },
   input: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 13,
     fontSize: 15,
   },
@@ -902,7 +864,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 13,
   },
   dateText: { fontSize: 15 },
@@ -926,7 +888,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 16,
-    borderRadius: 30,
+    borderRadius: 999,
     gap: 8,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
@@ -961,7 +923,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 12,
     fontSize: 15,
   },
@@ -970,7 +932,7 @@ const styles = StyleSheet.create({
   suggestionItem: { padding: 13, borderBottomWidth: StyleSheet.hairlineWidth },
   suggestionText: { fontSize: 15 },
   addCustomButton: {
-    borderRadius: 12,
+    borderRadius: 999,
     padding: 14,
     alignItems: "center",
     marginTop: 12,

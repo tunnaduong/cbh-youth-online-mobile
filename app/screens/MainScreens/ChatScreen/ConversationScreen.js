@@ -1,3 +1,5 @@
+import { collapseBubble, dismissBubble, canOfferOpenInBubble, openChatInBubble, bubblesAllowedBySystem, openBubbleSystemSettings } from "../../../services/bubble/nativeBubble";
+import LoadMoreHeader from "./conversation/LoadMoreHeader";
 import React, { useState, useRef, useEffect, useContext, useMemo } from "react";
 import {
   View,
@@ -201,6 +203,11 @@ const ConversationScreen = ({ navigation, route }) => {
   }, [i18n.language]);
 
   const safeGoBack = () => {
+    // Inside the chat bubble there is no screen below: back closes the bubble.
+    if (route?.params?.inBubble) {
+      collapseBubble();
+      return;
+    }
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
@@ -266,12 +273,15 @@ const ConversationScreen = ({ navigation, route }) => {
   const lastTapRef = useRef({});
   const initialScrollDoneRef = useRef(false);
   const loadingMoreRef = useRef(false);
+  // Same flag as a state, only to drive the spinner above the first message.
+  const [loadingMore, setLoadingMore] = useState(false);
   const {
     conversation,
     conversationId,
     selectedUser,
     isNewConversation,
     highlightMessageId,
+    startCall: startCallParam,
   } = route.params;
   const messageLayoutOffsetsRef = useRef({});
   const activeInlineVideoIdRef = useRef(null);
@@ -291,6 +301,10 @@ const ConversationScreen = ({ navigation, route }) => {
   // event, instead of after just the first one - see onContentSizeChange.
   const pendingLoadMoreAdjustTimeoutRef = useRef(null);
   const isFocused = useIsFocused();
+  // Reading the chat here: its bubble (if any) is no longer needed.
+  useEffect(() => {
+    if (isFocused && !route?.params?.inBubble) dismissBubble(route?.params?.conversationId ?? route?.params?.conversation?.id);
+  }, [isFocused]);
   // For handlers that outlive a render (socket, timers, AppState).
   const isFocusedRef = useRef(isFocused);
   isFocusedRef.current = isFocused;
@@ -731,6 +745,27 @@ const ConversationScreen = ({ navigation, route }) => {
     const openGallery = () =>
       navigation.navigate("MediaGalleryScreen", { conversationId: privateConversationId });
 
+    // "Open in bubble": only with bubble chat on in Settings, not inside the bubble itself.
+    const offerBubble = canOfferOpenInBubble() && !route?.params?.inBubble;
+    const openInBubble = () => {
+      if (!bubblesAllowedBySystem()) {
+        Toast.show({ type: "info", text1: t("settings.bubbleChat"), text2: t("settings.bubbleChatSystemOff"), topOffset: 60 });
+        openBubbleSystemSettings();
+        return;
+      }
+      const avatar = getHeaderAvatar();
+      openChatInBubble(
+        privateConversationId,
+        headerTitle,
+        typeof avatar === "string" && avatar.startsWith("http") ? avatar : null,
+      ).then((ok) => {
+        if (!ok) Toast.show({ type: "error", text1: t("common.error"), text2: t("chatConversation.openInBubbleFailed"), topOffset: 60 });
+      });
+    };
+    const bubbleItem = offerBubble
+      ? { text: t("chatConversation.openInBubble"), onPress: openInBubble }
+      : null;
+
     const options = [
       t("chatConversation.gallery", "Bộ sưu tập"),
       t("chatConversation.report"),
@@ -752,6 +787,7 @@ const ConversationScreen = ({ navigation, route }) => {
             text: t("chatConversation.gallery", "Bộ sưu tập"),
             onPress: () => navigation.navigate("MediaGalleryScreen", { conversationId: targetConversationId }),
           },
+          ...(bubbleItem ? [bubbleItem] : []),
           {
             text: t("chatConversation.report"),
             onPress: () => setReportModalVisible(true),
@@ -770,6 +806,7 @@ const ConversationScreen = ({ navigation, route }) => {
           text: t("chatConversation.gallery", "Bộ sưu tập"),
           onPress: () => navigation.navigate("MediaGalleryScreen", { conversationId: targetConversationId }),
         },
+        ...(bubbleItem ? [bubbleItem] : []),
         {
           text: t("chatConversation.report"),
           onPress: () => setReportModalVisible(true),
@@ -804,6 +841,7 @@ const ConversationScreen = ({ navigation, route }) => {
           text: t("chatConversation.gallery", "Bộ sưu tập"),
           onPress: openGallery,
         },
+        ...(bubbleItem ? [bubbleItem] : []),
         {
           text: t("chatConversation.report"),
           onPress: () => setReportModalVisible(true),
@@ -1129,6 +1167,7 @@ const ConversationScreen = ({ navigation, route }) => {
       }
       if (!isBackground && !isRefresh) {
         loadingMoreRef.current = false;
+        setLoadingMore(false);
         // Nothing was added (empty page, or the request failed): forget the
         // "keep the scroll position" note taken before loading. Left set, the
         // next thing that made the list taller - a new message, the typing
@@ -1586,9 +1625,12 @@ const ConversationScreen = ({ navigation, route }) => {
 
   const handleMessagesScroll = ({ nativeEvent }) => {
     const offsetY = nativeEvent.contentOffset.y;
-    const isNearTop = offsetY <= 40;
+    // Start loading about a screen before the top, so older messages are
+    // usually there by the time the user arrives.
+    const isNearTop = offsetY <= Math.max(40, nativeEvent.layoutMeasurement?.height ?? 0);
     if (isNearTop && hasMore && !refreshing && !loadingMoreRef.current) {
       loadingMoreRef.current = true;
+      setLoadingMore(true);
       pendingLoadMoreAdjustRef.current = {
         prevHeight: scrollContentHeightRef.current,
         prevOffsetY: offsetY,
@@ -3094,11 +3136,23 @@ const ConversationScreen = ({ navigation, route }) => {
   // ConversationHeader / ChatComposer / SeenByModal are memoized; they get
   // callbacks that never change identity and always run this render's
   // handlers (the same idea as messageHandlersRef above).
+  // Opened from the chat bubble's call button: the call starts here, in the app.
+  const startCallParamDoneRef = useRef(false);
+  useEffect(() => {
+    if (!startCallParam || startCallParamDoneRef.current || !otherUser) return;
+    startCallParamDoneRef.current = true;
+    navigation.setParams({ startCall: undefined });
+    startCall(currentConversationId || conversationId, startCallParam, otherUser);
+  }, [startCallParam, otherUser]);
+
   const uiHandlersRef = useRef({});
   uiHandlersRef.current = {
     goBack: safeGoBack,
     callVoice: () => {
       startCall(currentConversationId || conversationId, "audio", otherUser);
+    },
+    callVideo: () => {
+      startCall(currentConversationId || conversationId, "video", otherUser);
     },
     showOptions,
     openTitle: () => {
@@ -3425,6 +3479,7 @@ const ConversationScreen = ({ navigation, route }) => {
             }
           }}
         >
+          <LoadMoreHeader loading={loadingMore} />
           <MessagesListContent
             conversationId={currentConversationId || conversationId}
             visibleViewport={visibleViewport}
@@ -3465,9 +3520,11 @@ const ConversationScreen = ({ navigation, route }) => {
         username={headerUsername}
         subtitle={headerSubtitle}
         onBack={uiActions.goBack}
+        inBubble={!!route?.params?.inBubble}
         onPressTitle={uiActions.openTitle}
         onOptions={uiActions.showOptions}
         onCall={uiActions.callVoice}
+        onVideoCall={uiActions.callVideo}
         canCall={CALL_FEATURES_ENABLED && !isGroupConversation && !Boolean(otherUser?.is_ai) && (otherUser?.role !== "ai") && !Boolean(otherUser?.username?.startsWith("ai_"))}
         hasCustomBackground={Boolean(chatBackgroundUrl)}
       />

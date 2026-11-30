@@ -11,7 +11,7 @@ import { createStackNavigator } from "@react-navigation/stack";
 // dependent, which matches "sometimes, not always" freeze-on-entry reports.
 // Screens still get their native view detached when backgrounded (that part
 // is automatic, not from this call) - just not their React tree frozen too.
-import { View, Text, Platform, Alert, StatusBar, Linking, DeviceEventEmitter } from "react-native";
+import { View, Text, Platform, Alert, StatusBar, Linking, DeviceEventEmitter, Dimensions } from "react-native";
 import { CustomAlert, CustomAlertProvider } from "./app/components/CustomAlert";
 import { AuthContext } from "./app/contexts/AuthContext";
 import { SessionResetContext } from "./app/contexts/SessionContext";
@@ -61,6 +61,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import ProfileDetailScreen from "./app/screens/MainScreens/ProfileDetailScreen";
 import ReportNavigator from "./app/screens/MainScreens/ReportScreen/ReportNavigator";
 import FeedbackScreen from "./app/screens/MainScreens/FeedbackScreen";
+import ConfessionScreen from "./app/screens/MainScreens/ConfessionScreen";
 import SettingsScreen from "./app/screens/MainScreens/SettingsScreen";
 import AppUpdatesScreen from "./app/screens/MainScreens/SettingsScreen/AppUpdatesScreen";
 import AboutScreen from "./app/screens/MainScreens/SettingsScreen/AboutScreen";
@@ -88,6 +89,11 @@ import GamesScreen from "./app/screens/MainScreens/ExploreScreen/GamesScreen";
 import GamePlayScreen from "./app/screens/MainScreens/ExploreScreen/GamesScreen/GamePlayScreen";
 import QuizScreen from "./app/screens/MainScreens/ExploreScreen/QuizScreen";
 import UniversityScreen from "./app/screens/MainScreens/ExploreScreen/UniversityScreen";
+import ScoreLookupScreen from "./app/screens/MainScreens/ExploreScreen/ScoreLookupScreen";
+import ScoreLookupThptScreen from "./app/screens/MainScreens/ExploreScreen/ScoreLookupScreen/ThptScreen";
+import ScoreLookupGrade10Screen from "./app/screens/MainScreens/ExploreScreen/ScoreLookupScreen/Grade10Screen";
+import TimetableScreen from "./app/screens/MainScreens/TimetableScreen";
+import TimetableEditScreen from "./app/screens/MainScreens/TimetableScreen/TimetableEditScreen";
 import CustomQuizCreateScreen from "./app/screens/MainScreens/ExploreScreen/QuizScreen/CustomQuizCreateScreen";
 import StoryViewersScreen from "./app/screens/MainScreens/StoryViewersScreen";
 import ArchiveScreen from "./app/screens/MainScreens/ArchiveScreen";
@@ -106,6 +112,7 @@ import NotificationSettingsScreen from "./app/screens/MainScreens/SettingsScreen
 import BlockedUsersScreen from "./app/screens/MainScreens/SettingsScreen/BlockedUsersScreen";
 import ProfileCustomizerScreen from "./app/screens/MainScreens/ProfileCustomizerScreen";
 import StudentVerificationScreen from "./app/screens/MainScreens/SettingsScreen/StudentVerificationScreen";
+import EmailVerifySuccessScreen from "./app/screens/MainScreens/SettingsScreen/EmailVerifySuccessScreen";
 import AppIconScreen from "./app/screens/MainScreens/SettingsScreen/AppIconScreen";
 
 import { useTheme } from "./app/contexts/ThemeContext";
@@ -124,6 +131,8 @@ import {
 } from "./app/services/ota/otaService";
 import UpdatePromptModal from "./app/components/ota/UpdatePromptModal";
 import { useGlobalFontsLoaded } from "./app/utils/globalFont";
+import * as StoreReview from "expo-store-review";
+import { storage } from "./app/global/storage";
 
 // Patches console.log/warn/error as early as possible so nothing logged
 // during app startup is missed if dev mode is already enabled from a
@@ -163,6 +172,7 @@ const FADE_ANIMATION = Platform.OS === "ios" ? "none" : "fade";
  * Supported formats:
  *   com.fatties.youth://post/<postId>          → PostScreen
  *   com.fatties.youth://post/<postId>-<slug>   → PostScreen
+ *   com.fatties.youth://chat/<conversationId>  → ConversationScreen
  *   com.fatties.youth://story/<storyId>        → HomeScreen (storyId param)
  */
 const parseDeepLink = (url) => {
@@ -217,7 +227,7 @@ const parseDeepLink = (url) => {
       const queryPart = customSchemeMatch[4] || "";
 
       if (scheme === "com.fatties.youth" || scheme === "exp+cbh-youth-online-mobile") {
-        if (firstSegment === "post" || firstSegment === "story" || firstSegment === "group" || firstSegment === "quiz" || firstSegment === "game") {
+        if (firstSegment === "post" || firstSegment === "story" || firstSegment === "group" || firstSegment === "quiz" || firstSegment === "game" || firstSegment === "chat") {
           pathSegment = `${firstSegment}/${restPath}`.replace(/^\//, "");
           host = "";
         } else {
@@ -260,7 +270,7 @@ const parseDeepLink = (url) => {
       // shared quiz link opening the wrong content).
       if (
         (scheme === "com.fatties.youth" || scheme === "exp+cbh-youth-online-mobile") &&
-        (host === "post" || host === "story" || host === "group" || host === "quiz" || host === "game")
+        (host === "post" || host === "story" || host === "group" || host === "quiz" || host === "game" || host === "chat")
       ) {
         pathSegment = `${host}/${pathSegment}`;
         host = "";
@@ -294,6 +304,17 @@ const parseDeepLink = (url) => {
         const token = pathSegment.slice(6).split("?")[0];
         if (token) return { screen: "GroupJoin", params: { token } };
       }
+      if (pathSegment.startsWith("chat/")) {
+        const [conversationId, chatQuery = ""] = pathSegment.slice(5).split("?");
+        // ?call=audio|video (from the chat bubble's call button): start it on arrival.
+        const startCall = /(?:^|&)call=(audio|video)(?:&|$)/.exec(chatQuery)?.[1];
+        if (conversationId) {
+          return {
+            screen: "ConversationScreen",
+            params: { conversationId: Number(conversationId) || conversationId, ...(startCall ? { startCall } : null) },
+          };
+        }
+      }
       if (pathSegment.startsWith("quiz/")) {
         const quizSetId = pathSegment.slice(5).split("?")[0];
         if (quizSetId) return { screen: "QuizScreen", params: { sharedQuizId: quizSetId } };
@@ -315,6 +336,10 @@ const parseDeepLink = (url) => {
     }
 
     if ((scheme === "https" || scheme === "http") && (host === "chuyenbienhoa.com" || host === "www.chuyenbienhoa.com")) {
+      if (pathSegment.startsWith("email/verify/")) {
+        const token = pathSegment.slice("email/verify/".length).split("?")[0];
+        if (token) return { screen: "EmailVerifySuccessScreen", params: { token } };
+      }
       if (pathSegment.startsWith("post/")) {
         const postId = parseInt(pathSegment.slice(5).split("-")[0], 10);
         if (!isNaN(postId)) return { screen: "PostScreen", params: { postId, item: null } };
@@ -470,6 +495,38 @@ const App = ({ skipSplash = false }) => {
       clearTimeout(timer);
     };
   }, [showSplash, isLoading, isLoggedIn]);
+
+  // Request an in-app store review on the 2nd app open (and no more after that).
+  // We wait until the user is logged in and the splash is gone so the dialog
+  // doesn't interrupt onboarding or the loading screen.
+  useEffect(() => {
+    if (showSplash || isLoading || !isLoggedIn) return;
+
+    const REQUEST_REVIEW_AFTER = 2;
+    const STORAGE_KEY_OPENS = "app_open_count";
+    const STORAGE_KEY_REVIEWED = "store_review_requested";
+
+    // Don't ask again once we've already triggered the prompt.
+    if (storage.getBoolean(STORAGE_KEY_REVIEWED)) return;
+
+    const prev = storage.getNumber(STORAGE_KEY_OPENS) ?? 0;
+    const next = prev + 1;
+    storage.set(STORAGE_KEY_OPENS, next);
+
+    if (next >= REQUEST_REVIEW_AFTER) {
+      StoreReview.isAvailableAsync().then((available) => {
+        if (!available) return;
+        // Mark before requesting so a crash/race never double-prompts.
+        storage.set(STORAGE_KEY_REVIEWED, true);
+        // Small delay so the home feed has time to settle before the OS dialog appears.
+        setTimeout(() => {
+          StoreReview.requestReview().catch(() => {});
+        }, 2000);
+      });
+    }
+  // Run once when the app becomes "ready" (logged in, splash gone).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn, showSplash, isLoading]);
 
   const navigationRef = useRef(null);
   const pendingDeepLinkQueue = useRef([]);
@@ -840,6 +897,7 @@ const App = ({ skipSplash = false }) => {
                   title: "Tạo bài viết",
                   headerShown: false,
                   presentation: "modal",
+                  gestureResponseDistance: Dimensions.get("window").height,
                 }}
                 component={CreatePostScreen}
               />
@@ -887,6 +945,14 @@ const App = ({ skipSplash = false }) => {
                 options={{
                   headerShown: false,
                   presentation: "modal",
+                  gestureResponseDistance: Dimensions.get("window").height,
+                }}
+              />
+              <Stack.Screen
+                name="ConfessionScreen"
+                component={ConfessionScreen}
+                options={{
+                  headerShown: false,
                 }}
               />
               <Stack.Screen
@@ -999,6 +1065,14 @@ const App = ({ skipSplash = false }) => {
                 component={StudentVerificationScreen}
                 options={{
                   headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="EmailVerifySuccessScreen"
+                component={EmailVerifySuccessScreen}
+                options={{
+                  headerShown: false,
+                  animation: "slide_from_bottom",
                 }}
               />
               <Stack.Screen
@@ -1159,6 +1233,36 @@ const App = ({ skipSplash = false }) => {
                 name="UniversityScreen"
                 component={UniversityScreen}
                 options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="ScoreLookupScreen"
+                component={ScoreLookupScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="ScoreLookupThptScreen"
+                component={ScoreLookupThptScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="ScoreLookupGrade10Screen"
+                component={ScoreLookupGrade10Screen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="TimetableScreen"
+                component={TimetableScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="TimetableEditScreen"
+                component={TimetableEditScreen}
+                options={{
+                  headerShown: false,
+                  presentation: "modal",
+                  // Only the top edge drags the sheet down: the editor scrolls and has time pickers.
+                  gestureResponseDistance: 80,
+                }}
               />
               <Stack.Screen
                 name="StudyMaterialScreen"

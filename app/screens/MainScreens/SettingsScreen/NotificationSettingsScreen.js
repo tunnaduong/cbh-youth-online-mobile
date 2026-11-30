@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import FloatingScreenHeader from "../../../components/FloatingScreenHeader";
 import {
   View,
   Text,
@@ -22,66 +23,7 @@ import { useTranslation } from "react-i18next";
 import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 
-const SettingItem = ({
-  icon,
-  title,
-  description,
-  onPress,
-  value,
-  isSwitch,
-  lastItem = false,
-  disabled = false,
-  theme,
-}) => (
-  <View style={[styles.settingItem, lastItem && styles.lastSettingItem, { borderBottomColor: theme.border }]}>
-    <View style={styles.settingItemLeft}>
-      {icon && (
-        <View style={[styles.settingItemIcon, { backgroundColor: theme.iconBackground }]}>
-          <Ionicons name={icon} size={20} color={theme.primary} />
-        </View>
-      )}
-      <View style={{ flex: 1, marginRight: 8 }}>
-        <Text style={[styles.settingItemText, { color: theme.text }, disabled && { color: theme.subText }]}>
-          {title}
-        </Text>
-        {description && (
-          <Text style={[styles.settingItemDescription, { color: theme.subText }]}>{description}</Text>
-        )}
-      </View>
-    </View>
-    {isSwitch ? (
-      <Switch
-        value={value}
-        onValueChange={onPress}
-        disabled={disabled}
-        trackColor={{ true: theme.primary }}
-      />
-    ) : (
-      <TouchableOpacity onPress={onPress} disabled={disabled}>
-        <Ionicons name="chevron-forward" size={18} color={theme.subText} />
-      </TouchableOpacity>
-    )}
-  </View>
-);
-
-const SettingSection = ({ title, children, theme }) => {
-  const childrenArray = React.Children.toArray(children);
-
-  return (
-    <View style={styles.sectionWrapper}>
-      <Text style={[styles.sectionTitle, { color: theme.primary }]}>{title}</Text>
-      <View style={[styles.settingSection, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        {childrenArray.map((child, index) =>
-          React.cloneElement(child, {
-            lastItem: index === childrenArray.length - 1,
-            key: index,
-            theme,
-          })
-        )}
-      </View>
-    </View>
-  );
-};
+import { SettingItem, SettingSection } from "../../../components/settings/SettingsUI";
 
 export default function NotificationSettingsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -231,40 +173,7 @@ export default function NotificationSettingsScreen({ navigation }) {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       
       {/* Floating header */}
-      <View
-        pointerEvents="box-none"
-        style={{
-          position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
-        }}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: theme.background,
-            opacity: headerBgOpacity,
-          }}
-        />
-        <View style={{ paddingTop: insets.top, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, height: 64 + insets.top }}>
-          <View style={{ width: 44 }}>
-            <LiquidButton size={44} scrollY={scrollY} providerId="NotificationSettingsScreen" onPress={() => navigation.goBack()}>
-              <Ionicons name="chevron-back" size={24} color={theme.primary} />
-            </LiquidButton>
-          </View>
-          <Animated.Text
-            style={[styles.headerTitle, {
-              color: theme.primary,
-              flex: 1,
-              textAlign: 'center',
-              opacity: headerTitleOpacity,
-            }]}
-            numberOfLines={1}
-          >
-            {t('notificationSettings.title')}
-          </Animated.Text>
-          <View style={{ width: 44 }} />
-        </View>
-      </View>
+      <FloatingScreenHeader title={t('notificationSettings.title')} onBack={() => navigation.goBack()} scrollY={scrollY} />
 
       <LinearGradient
         colors={

@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import StoryPlayerHeader, { StoryRoundButton } from "../../../components/StoryOverlays/StoryPlayerHeader";
 import {
   View,
   Text,
@@ -58,6 +59,9 @@ import ReportModal from "../../../components/ReportModal";
 import StoryViewersSheet from "../../../components/StoryViewersSheet";
 import formatTime from "../../../utils/formatTime";
 import PostItem from "../../../components/PostItem";
+import HomeAdBanner from "../../../components/HomeAdBanner";
+import FeedAdCard from "../../../components/ads/FeedAdCard";
+import { invalidatePlacementAds, PLACEMENT_FEED_INLINE } from "../../../components/ads/adStore";
 import CustomLoading from "../../../components/CustomLoading";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { storage } from "../../../global/storage";
@@ -76,6 +80,7 @@ import { useOwnProfileTheme } from "../../../utils/ownProfileTheme";
 import InstagramStories from "@birdwingo/react-native-instagram-stories";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import ActionSheet from "react-native-actions-sheet";
+import { actionSheetProps, useSheetTokens } from "../../../components/SheetShell";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets, SafeAreaView } from "react-native-safe-area-context";
@@ -332,21 +337,12 @@ const StoryOptionsModal = ({
   // When opening the modal for a new user, you might want to reset or set the initial state
   // based on some actual user data. For now, we'll let it maintain local state.
 
+  const sheetTokens = useSheetTokens();
   return (
     <ActionSheet
       ref={actionSheetRef}
       isModal={false}
-      containerStyle={{
-        borderTopLeftRadius: 15,
-        borderTopRightRadius: 15,
-        backgroundColor: theme.cardBackground,
-      }}
-      indicatorStyle={{
-        width: 30,
-        height: 4,
-        backgroundColor: isDarkMode ? "#666" : "#404040",
-        marginTop: 10,
-      }}
+      {...actionSheetProps(sheetTokens)}
       onClose={() => {
         setIsOptionsSheetOpen(false);
         if (isOpeningReportRef.current || isOpeningDeleteRef.current) {
@@ -688,6 +684,47 @@ const StoryOptionsModal = ({
   );
 };
 
+// One reaction: a glowing round bubble in the emoji's own colour that pops
+// (spring scale + tilt) when pressed.
+const REACTION_GLOW = {
+  "❤️": "#EF4444",
+  "😆": "#F59E0B",
+  "😮": "#A855F7",
+  "😢": "#3B82F6",
+  "😡": "#F97316",
+  "👍": "#22C55E",
+};
+const ReactionButton = ({ emoji, onPress }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const color = REACTION_GLOW[emoji] || "#22C55E";
+  const pop = () => {
+    Animated.sequence([
+      Animated.spring(scale, { toValue: 1.35, useNativeDriver: true, speed: 40, bounciness: 14 }),
+      Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 10 }),
+    ]).start();
+    onPress();
+  };
+  return (
+    <Pressable onPress={pop} hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}>
+      <Animated.View
+        style={{
+          width: 46,
+          height: 46,
+          borderRadius: 23,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: color + "33",
+          borderWidth: 1,
+          borderColor: color + "88",
+          transform: [{ scale }],
+        }}
+      >
+        <Text style={{ fontSize: 25 }}>{emoji}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+};
+
 const ReplyBar = ({
   storyId,
   userId,
@@ -796,12 +833,16 @@ const ReplyBar = ({
         <View style={styles.viewCountBar}>
           <TouchableOpacity
             onPress={handleViewCountPress}
+            activeOpacity={0.8}
             style={styles.viewCountButton}
           >
-            <Ionicons name="eye-outline" size={20} color="#fff" />
+            <LinearGradient colors={["#22C55E", "#15803D"]} style={styles.viewCountIcon}>
+              <Ionicons name="eye" size={16} color="#fff" />
+            </LinearGradient>
             <Text style={styles.viewCountText}>
               {t('home.views', { count: viewersCount })}
             </Text>
+            <Ionicons name="chevron-up" size={16} color="rgba(255,255,255,0.8)" />
           </TouchableOpacity>
         </View>
       </View>
@@ -818,39 +859,19 @@ const ReplyBar = ({
         />
       ))}
       <View style={{ paddingBottom: insets.bottom }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-evenly", paddingHorizontal: 16, marginBottom: 4 }}>
+        <View style={styles.emojiPill}>
           {emojis.map((emoji) => (
-            <TouchableOpacity
-              key={emoji}
-              onPress={() => handleEmojiPress(emoji)}
-              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-            >
-              <Text
-                style={{
-                  fontSize: 30,
-                  textShadowColor: "rgba(0,0,0,0.35)",
-                  textShadowOffset: { width: 0, height: 1 },
-                  textShadowRadius: 3,
-                }}
-              >
-                {emoji}
-              </Text>
-            </TouchableOpacity>
+            <ReactionButton key={emoji} emoji={emoji} onPress={() => handleEmojiPress(emoji)} />
           ))}
         </View>
         <View style={styles.replyBar}>
+          <View style={styles.replyLeadIcon}>
+            <Ionicons name="chatbubble-ellipses" size={18} color="#4ADE80" />
+          </View>
           <TextInput
             placeholder={t('home.storyReplyPlaceholder', 'Chia sẻ cảm nghĩ của bạn...')}
-            placeholderTextColor="rgba(255, 255, 255, 0.6)"
-            style={[
-              styles.input,
-              {
-                backgroundColor: "rgba(255, 255, 255, 0.15)",
-                color: "#ffffff",
-                borderWidth: 1,
-                borderColor: "rgba(255, 255, 255, 0.2)",
-              },
-            ]}
+            placeholderTextColor="rgba(255, 255, 255, 0.65)"
+            style={styles.input}
             value={replyText}
             onChangeText={setReplyText}
             onFocus={() => storyRef.current?.pause?.()}
@@ -859,15 +880,23 @@ const ReplyBar = ({
             editable={!isSending}
           />
           <TouchableOpacity
-            style={{ position: "absolute", right: 20 }}
             onPress={handleSendReply}
             disabled={!replyText.trim() || isSending}
+            accessibilityRole="button"
+            activeOpacity={0.85}
           >
-            {isSending ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons name="send" size={24} color="#fff" />
-            )}
+            <LinearGradient
+              colors={replyText.trim() ? ["#22C55E", "#15803D"] : ["rgba(255,255,255,0.2)", "rgba(255,255,255,0.12)"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.sendButton}
+            >
+              {isSending ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="paper-plane" size={18} color="#fff" />
+              )}
+            </LinearGradient>
           </TouchableOpacity>
         </View>
       </View>
@@ -1054,6 +1083,9 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
   const storyRef = useRef(null);
   const actionSheetRef = useRef(null);
   const [userStories, setUserStories] = useState([]);
+  const [adRefreshKey, setAdRefreshKey] = useState(0);
+  const [visibleAdIds, setVisibleAdIds] = useState({});
+  const visibleAdIdsRef = useRef(new Set());
   const [currentStory, setCurrentStory] = useState(null);
   const currentStoryRef = useRef(null);
   useEffect(() => {
@@ -1120,6 +1152,7 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
   const [resendingVerification, setResendingVerification] = useState(false);
   const scrollPositionRef = useRef(0);
   const lastScrollYRef = useRef(0);
+  const lastHomeScrollEmitRef = useRef(0);
   const isScrollingRef = useRef(false);
   const isProcessingRef = useRef(false);
   const lastTriggerTimeRef = useRef(0);
@@ -1560,8 +1593,8 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
   // One object per real change: a new one on every render made the list
   // re-render all of its rows each time anything on this screen changed.
   const feedExtraData = React.useMemo(
-    () => ({ t, theme, isDarkMode, activePostId, isFocused, autoplayVideos }),
-    [t, theme, isDarkMode, activePostId, isFocused, autoplayVideos]
+    () => ({ t, theme, isDarkMode, activePostId, isFocused, autoplayVideos, visibleAdIds, adRefreshKey }),
+    [t, theme, isDarkMode, activePostId, isFocused, autoplayVideos, visibleAdIds, adRefreshKey]
   );
 
   const handleExpandPost = (index) => {
@@ -1593,6 +1626,40 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
     );
   };
 
+  // The row renderer is stable: the handlers it hands to PostItem are read
+  // through a ref (PostItem keeps its own stable wrappers), so it only changes
+  // with what a row really draws. An inline function here was a new renderItem
+  // on every render of this screen, re-rendering every mounted row's cell.
+  const feedHandlersRef = useRef({});
+  feedHandlersRef.current = { handleExpandPost, handleVoteUpdate, handleSaveUpdate };
+  const renderFeedItem = useCallback(
+    ({ item, index }) =>
+      item.type === "divider" ? (
+        <View style={{ paddingVertical: 16, paddingHorizontal: 20, alignItems: "center" }}>
+          <Text style={{ color: theme.textSecondary || theme.text, fontSize: 13 }}>
+            {item.label}
+          </Text>
+        </View>
+      ) : item.type === "ad" ? (
+        <FeedAdCard
+          navigation={navigation}
+          isVisible={Boolean(visibleAdIds[item.id])}
+          refreshKey={adRefreshKey}
+          isFocused={isFocused && !isStoryVisible}
+        />
+      ) : (
+        <PostItem
+          item={item}
+          onExpand={() => feedHandlersRef.current.handleExpandPost(index)}
+          onVoteUpdate={(...args) => feedHandlersRef.current.handleVoteUpdate(...args)}
+          onSaveUpdate={(...args) => feedHandlersRef.current.handleSaveUpdate(...args)}
+          navigation={navigation}
+          isActive={autoplayVideos && isFocused && item.id === activePostId}
+        />
+      ),
+    [theme, navigation, autoplayVideos, isFocused, isStoryVisible, activePostId, visibleAdIds, adRefreshKey]
+  );
+
   const handleViewableItemsChanged = useCallback(({ viewableItems }) => {
     if (!viewableItems) return;
 
@@ -1600,10 +1667,19 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
     // pick a post that actually contains a video so scrolling past text/image
     // posts does not trigger activePostId state updates and list re-renders.
     let activeItem = null;
+    const newlyVisibleAds = [];
 
     viewableItems.forEach((viewableItem) => {
       if (!viewableItem?.item) return;
       if (viewableItem.item.type === "divider") return;
+      if (viewableItem.item.type === "ad") {
+        const adId = viewableItem.item.id;
+        if (adId && !visibleAdIdsRef.current.has(adId)) {
+          visibleAdIdsRef.current.add(adId);
+          newlyVisibleAds.push(adId);
+        }
+        return;
+      }
       const item = viewableItem.item;
       const postId = item.id;
 
@@ -1622,6 +1698,16 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
         activeItem = item;
       }
     });
+
+    if (newlyVisibleAds.length > 0) {
+      setVisibleAdIds((prev) => {
+        const next = { ...prev };
+        newlyVisibleAds.forEach((id) => {
+          next[id] = true;
+        });
+        return next;
+      });
+    }
 
     const nextId = activeItem ? activeItem.id : null;
     setActivePostId((prev) => (prev === nextId ? prev : nextId));
@@ -2253,6 +2339,13 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
 
         {EmailVerificationAlert()}
 
+        {/* Sponsored banner carousel right under the home header */}
+        <HomeAdBanner
+          navigation={navigation}
+          refreshKey={adRefreshKey}
+          isFocused={isFocused && !isStoryVisible}
+        />
+
         {/* Modern "Bạn đang nghĩ gì?" composer card */}
         <View style={styles.composerCardWrapper}>
           <View
@@ -2619,7 +2712,12 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
     const offsetY = event.nativeEvent.contentOffset.y;
     scrollPositionRef.current = Math.max(0, offsetY); // Ensure non-negative
     isScrollingRef.current = false;
-    DeviceEventEmitter.emit("HOME_SCROLL", offsetY);
+    // The only listener (SameHeader) fades its logo over the first 50px, so
+    // once past 80px both before and now there is nothing new to tell it.
+    if (offsetY < 80 || lastHomeScrollEmitRef.current < 80) {
+      DeviceEventEmitter.emit("HOME_SCROLL", offsetY);
+    }
+    lastHomeScrollEmitRef.current = offsetY;
 
     lastScrollYRef.current = offsetY;
 
@@ -2646,6 +2744,8 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
     // This prevents content from being pushed down
 
     fetchStories();
+    invalidatePlacementAds(PLACEMENT_FEED_INLINE);
+    setAdRefreshKey((k) => k + 1);
 
     // Refresh user info to update email verification status
     if (isLoggedIn && refreshUserInfo) {
@@ -3001,10 +3101,31 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
     // Guard against non-array feed values from unexpected server responses
     const safeFeed = Array.isArray(feed) ? feed : [];
     if (blockedUsers && blockedUsers.length > 0) {
-      return safeFeed.filter((post) => !blockedUsers.includes(post.user?.username));
+      const blocked = new Set(blockedUsers);
+      return safeFeed.filter((post) => !blocked.has(post.user?.username));
     }
     return safeFeed;
   }, [feed, blockedUsers]);
+
+  // Interleave an in-feed sponsored slot after every 5th real post.
+  const feedWithAds = useMemo(() => {
+    if (filteredFeed === null) return null;
+    const out = [];
+    let realPostCount = 0;
+    let adSlotIndex = 0;
+    for (let i = 0; i < filteredFeed.length; i++) {
+      const item = filteredFeed[i];
+      out.push(item);
+      if (item?.type !== "divider") {
+        realPostCount += 1;
+        if (realPostCount % 5 === 0) {
+          adSlotIndex += 1;
+          out.push({ type: "ad", id: `feed-ad-${adSlotIndex}` });
+        }
+      }
+    }
+    return out;
+  }, [filteredFeed]);
 
   const filteredStories = useMemo(() => {
     if (!userStories) return [];
@@ -3113,14 +3234,21 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
           scrollEventThrottle={16}
           ref={flatListRef}
           showsVerticalScrollIndicator={false}
-          data={filteredFeed}
+          data={feedWithAds}
           extraData={feedExtraData}
           keyExtractor={(item, index) =>
-            item.type === "divider" ? "caught-up-divider" : `post-${item.id ?? index}`
+            item.type === "divider"
+              ? "caught-up-divider"
+              : item.type === "ad"
+                ? item.id
+                : `post-${item.id ?? index}`
           }
-          initialNumToRender={5}
-          maxToRenderPerBatch={5}
-          windowSize={5}
+          // One screen mounted above and below the visible one: posts are
+          // tall, and everything outside is unmounted (its measured height
+          // is kept, so scrolling back up lands in the same place).
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={3}
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={{
@@ -3128,24 +3256,7 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
             paddingBottom: 110 + insets.bottom,
             backgroundColor: "transparent",
           }}
-          renderItem={({ item, index }) => (
-            item.type === "divider" ? (
-              <View style={{ paddingVertical: 16, paddingHorizontal: 20, alignItems: "center" }}>
-                <Text style={{ color: theme.textSecondary || theme.text, fontSize: 13 }}>
-                  {item.label}
-                </Text>
-              </View>
-            ) : (
-              <PostItem
-                item={item}
-                onExpand={() => handleExpandPost(index)}
-                onVoteUpdate={handleVoteUpdate}
-                onSaveUpdate={handleSaveUpdate}
-                navigation={navigation}
-                isActive={autoplayVideos && isFocused && item.id === activePostId}
-              />
-            )
-          )}
+          renderItem={renderFeedItem}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.2}
           onViewableItemsChanged={handleViewableItemsChanged}
@@ -3237,118 +3348,57 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
             // navigation.
             <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
               <LinearGradient
+                colors={["rgba(0,0,0,0.5)", "rgba(0,0,0,0)"]}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, height: 150 }}
+              />
+              <LinearGradient
                 colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.45)"]}
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 140 }}
               />
             </View>
           }
           progressColor="rgba(255,255,255,0.35)"
-          progressActiveColor={theme.primary}
+          progressActiveColor="#22C55E"
           closeIconColor="#c4c4c4"
           modalAnimationDuration={300}
           storyAnimationDuration={300}
           storyAvatarSize={30}
           renderStoryHeader={({ avatarSource, name, date, onClose, onMore, userId }) => (
-            <View style={{ width: SCREEN_WIDTH - 40, minHeight: 40, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Pressable
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                onPress={() => {
-                  if (userId) {
-                    const user = userStories.find((u) => u.id === userId || u.uid === userId);
-                    if (user) {
-                      updateCurrentStoryUser({ id: user.uid, username: user.id });
-                    }
+            <StoryPlayerHeader
+              avatarSource={avatarSource}
+              name={name}
+              date={date}
+              profileTheme={userStories.find((u) => u.id === userId || u.uid === userId)?.profileTheme}
+              onMore={onMore}
+              onClose={onClose}
+              onAvatarPress={() => {
+                if (!userId) return;
+                const user = userStories.find((u) => u.id === userId || u.uid === userId);
+                if (user) updateCurrentStoryUser({ id: user.uid, username: user.id });
+                const username = userId;
+                dismissStoryModal();
+                setTimeout(() => navigation.navigate("ProfileScreen", { username }), 300);
+              }}
+              muteButton={(() => {
+                try {
+                  const u = userStories.find((u) => u.stories.some((s) => String(s.storyId) === String(currentStory) || String(s.id) === String(currentStory)));
+                  if (!u) return null;
+                  const st = u.stories.find((s) => String(s.storyId) === String(currentStory) || String(s.id) === String(currentStory));
+                  if (st && (st.mediaType === 'video' || st.media_type === 'video')) {
+                    const isServerMuted = Boolean(st?.is_muted);
+                    const isAudioMuted = Boolean(currentStory && (clientMuted[currentStory] || isServerMuted));
+                    return (
+                      <StoryRoundButton
+                        icon={isAudioMuted ? "volume-mute" : "volume-high"}
+                        disabled={isServerMuted}
+                        onPress={() => { if (!isServerMuted) toggleClientMute(currentStory); }}
+                      />
+                    );
                   }
-                  if (userId) {
-                    const username = userId;
-                    dismissStoryModal();
-                    setTimeout(() => navigation.navigate("ProfileScreen", { username }), 300);
-                  }
-                }}
-              >
-                {avatarSource && (
-                  <AvatarFrameWrap
-                    theme={userStories.find((u) => u.id === userId || u.uid === userId)?.profileTheme}
-                    size={28}
-                  >
-                    <View style={{ width: 28, height: 28, borderRadius: 14, overflow: 'hidden' }}>
-                      <FastImage source={avatarSource} style={{ width: 28, height: 28 }} />
-                    </View>
-                  </AvatarFrameWrap>
-                )}
-              </Pressable>
-              {/* Absolutely centered across the full header width (not just
-                  the space between avatar/icons) to match the design - a
-                  flex "space-between" center column would drift off-true-
-                  center whenever the icon cluster's width differs from the
-                  avatar's (e.g. the mute button only shows for videos).
-                  pointerEvents="none" so it never blocks the avatar/icon
-                  taps it visually sits between. */}
-              <View
-                pointerEvents="none"
-                style={{ position: 'absolute', left: storyHeaderInset, right: storyHeaderInset, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
-              >
-                {name && (
-                  <UserNameRow
-                    name={name}
-                    theme={userStories.find((u) => u.id === userId || u.uid === userId)?.profileTheme}
-                    variant="full"
-                    containerStyle={{ maxWidth: '100%' }}
-                    style={{ color: '#fff', fontWeight: '600' }}
-                  />
-                )}
-                {date && <Text numberOfLines={1} style={{ color: '#fff', opacity: 0.8, fontSize: 12, textAlign: 'center' }}>{date}</Text>}
-              </View>
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                // The centred name/date keeps clear of this cluster on both
-                // sides. A fixed 44px inset sat under the mute + settings +
-                // close icons (~100px), so the name was squeezed and the lines
-                // wrapped over each other (seen on iOS).
-                onLayout={(e) => {
-                  const inset = Math.max(44, Math.ceil(e.nativeEvent.layout.width) + 8);
-                  setStoryHeaderInset((prev) => (prev === inset ? prev : inset));
-                }}
-              >
-                {(() => {
-                  try {
-                    const u = userStories.find((u) => u.stories.some((s) => String(s.storyId) === String(currentStory) || String(s.id) === String(currentStory)));
-                    if (!u) return null;
-                    const st = u.stories.find((s) => String(s.storyId) === String(currentStory) || String(s.id) === String(currentStory));
-                    if (st && (st.mediaType === 'video' || st.media_type === 'video')) {
-                      const isServerMuted = Boolean(st?.is_muted);
-                      const isAudioMuted = Boolean(currentStory && (clientMuted[currentStory] || isServerMuted));
-                      return (
-                        <TouchableOpacity
-                          disabled={isServerMuted}
-                          onPress={() => { if (!isServerMuted) toggleClientMute(currentStory); }}
-                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                          style={{
-                            width: 36, height: 36, borderRadius: 18,
-                            backgroundColor: 'rgba(0,0,0,0.35)',
-                            alignItems: 'center', justifyContent: 'center',
-                            opacity: isServerMuted ? 0.7 : 1,
-                          }}
-                        >
-                          <Ionicons name={isAudioMuted ? 'volume-mute' : 'volume-high'} size={20} color="#fff" />
-                        </TouchableOpacity>
-                      );
-                    }
-                  } catch (e) { return null; }
-                  return null;
-                })()}
-                {onMore && (
-                  <TouchableOpacity onPress={onMore} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                    <Ionicons name="settings" size={24} color="#fff" />
-                  </TouchableOpacity>
-                )}
-                {onClose && (
-                  <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                    <Ionicons name="close" size={26} color="#fff" />
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
+                } catch (e) { return null; }
+                return null;
+              })()}
+            />
           )}
           onStoryHeaderPress={(userId) => {
             console.log("Global Story Header Pressed for:", userId);
@@ -3699,14 +3749,59 @@ const styles = StyleSheet.create({
   replyBar: {
     flexDirection: "row",
     alignItems: "center",
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingLeft: 6,
+    paddingRight: 6,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    borderWidth: 1.5,
+    borderColor: "rgba(74,222,128,0.55)",
+  },
+  emojiPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
     paddingHorizontal: 10,
     paddingVertical: 8,
+    marginBottom: 12,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
+    gap: 8,
+  },
+  replyLeadIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginLeft: 2,
+    backgroundColor: "rgba(34,197,94,0.2)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sendButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  viewCountIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
   },
   input: {
     flex: 1,
-    height: 45,
-    borderRadius: 25,
-    paddingHorizontal: 15,
+    height: 44,
+    paddingHorizontal: 16,
+    color: "#ffffff",
+    fontSize: 15,
   },
   viewCountBar: {
     paddingHorizontal: 16,
@@ -3717,11 +3812,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 14,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    borderWidth: 1.5,
+    borderColor: "rgba(74,222,128,0.55)",
   },
   viewCountText: {
     color: "#fff",
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "700",
   },
   modalOverlay: {
     flex: 1,
