@@ -92,7 +92,20 @@ jobs:
           security list-keychains -d user -s $KEYCHAIN_PATH $(security list-keychains -d user | tr -d '"')
           security default-keychain -s $KEYCHAIN_PATH
           security import $CERTIFICATE_PATH -k $KEYCHAIN_PATH -P "$DIST_P12_PASSWORD" -t cert -f pkcs12 -A
-          security set-key-partition-list -S apple-tool:,apple: -s -k "github-actions-pwd" $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple: -s -k "github-actions-pwd" $KEYCHAIN_PATH > /dev/null
+
+          # Fail here, with the reason, instead of at the end of the archive
+          # ("No signing certificate ... with a private key was found").
+          # A usable identity needs the certificate AND its private key in
+          # the .p12 (export from "My Certificates" in Keychain Access).
+          echo "Certificates in the .p12:"
+          security find-certificate -a $KEYCHAIN_PATH | grep '"labl"' || echo "  (none - the .p12 holds no certificate)"
+          echo "Signing identities (certificate + private key):"
+          security find-identity -v -p codesigning $KEYCHAIN_PATH
+          if ! security find-identity -v -p codesigning $KEYCHAIN_PATH | grep -qE '"(Apple|iOS) Distribution'; then
+            echo "::error::DIST_CERTIFICATE_BASE64 has no valid Apple Distribution identity (certificate + matching private key). Re-export the .p12 from Keychain Access > My Certificates."
+            exit 1
+          fi
 
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles/
@@ -106,6 +119,23 @@ jobs:
           for plist in profile.plist share_profile.plist; do
             if plutil -extract ProvisionedDevices raw $RUNNER_TEMP/$plist > /dev/null 2>&1; then
               echo "::error::$plist is not an App Store distribution profile (it lists devices)"
+              exit 1
+            fi
+          done
+
+          # Each profile must list the certificate of the .p12, otherwise
+          # Xcode finds the identity but no profile that accepts it.
+          IDENTITY_HASHES=$(security find-identity -v -p codesigning $KEYCHAIN_PATH | awk '/Distribution/ {print $2}')
+          for plist in profile.plist share_profile.plist; do
+            matched=""
+            i=0
+            while plutil -extract DeveloperCertificates.$i raw $RUNNER_TEMP/$plist > $RUNNER_TEMP/cert.b64 2>/dev/null; do
+              hash=$(base64 --decode -i $RUNNER_TEMP/cert.b64 | shasum -a 1 | awk '{print toupper($1)}')
+              if echo "$IDENTITY_HASHES" | grep -q "$hash"; then matched=1; fi
+              i=$((i + 1))
+            done
+            if [ -z "$matched" ]; then
+              echo "::error::$plist was not made with the certificate in DIST_CERTIFICATE_BASE64. Regenerate the App Store profile with that Apple Distribution certificate."
               exit 1
             fi
           done
