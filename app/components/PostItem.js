@@ -1264,7 +1264,10 @@ const PostItem = ({
           </Text>
         </View>
       )}
-      <View style={{ position: "relative" }}>
+      {/* zIndex above the dismiss overlay (15): zIndex only ranks siblings, so
+          the callout's own zIndex can't lift it over the overlay from in here,
+          and the overlay would swallow taps on Copy / Translate. */}
+      <View style={{ position: "relative", zIndex: 20 }}>
         <View
           style={{
             marginHorizontal: 8,
