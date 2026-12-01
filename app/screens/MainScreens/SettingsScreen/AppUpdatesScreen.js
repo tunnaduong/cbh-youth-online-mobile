@@ -36,6 +36,7 @@ import {
   rollbackOtaToEmbedded,
 } from "../../../services/ota/otaService";
 import UpdatePromptModal from "../../../components/ota/UpdatePromptModal";
+import { isBetaFeatureEnabled } from "../../../config/betaFeatures";
 
 import { SettingSection, tint } from "../../../components/settings/SettingsUI";
 import BannerWatermark from "../../../components/BannerWatermark";
@@ -64,6 +65,7 @@ export default function AppUpdatesScreen({ navigation }) {
   const [runningUpdate, setRunningUpdate] = useState(() => getRunningUpdateInfo());
   const [backupInfo, setBackupInfo] = useState(() => getOtaBackupInfo());
   const [isRollingBack, setIsRollingBack] = useState(false);
+  const otaRollbackEnabled = isBetaFeatureEnabled("otaRollback");
 
   useFocusEffect(
     React.useCallback(() => {
@@ -200,6 +202,7 @@ export default function AppUpdatesScreen({ navigation }) {
   };
 
   const handleRollback = () => {
+    if (!otaRollbackEnabled) return;
     Alert.alert(
       t("about.rollbackConfirmTitle", "Quay về bản cài gốc?"),
       t("about.rollbackConfirmMessage", "Ứng dụng sẽ xóa bản cập nhật OTA và khởi động lại với bản cài gốc (Embedded). Bạn có thể cập nhật lại bất cứ lúc nào."),
@@ -579,8 +582,8 @@ export default function AppUpdatesScreen({ navigation }) {
             </TouchableOpacity>
           </Section>
 
-          {/* Rollback Section — only shown when an OTA update is active */}
-          {runningUpdate.isOtaActive && (
+          {/* Rollback Section — only shown when otaRollback beta is enabled and an OTA update is active */}
+          {otaRollbackEnabled && runningUpdate.isOtaActive && (
             <Section icon="refresh-circle" color="#EF4444" title={t("about.rollbackTitle", "Khôi phục bản gốc")} theme={theme}>
               <View style={styles.updateRow}>
                 <View style={[styles.rowIcon, { backgroundColor: tint("#EF4444", isDarkMode) }]}>

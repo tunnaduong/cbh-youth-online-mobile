@@ -6,6 +6,7 @@ import Constants from "expo-constants";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { storage } from "../../global/storage";
 import { MIN_NATIVE_BUILD_REQUIRED, getEmbeddedDefaultChannel } from "./otaConfig";
+import { isBetaFeatureEnabled } from "../../config/betaFeatures";
 import i18n from "../../i18n";
 
 /**
@@ -848,6 +849,7 @@ export function shouldPromptAtStartup(updateInfo) {
  * immediately before applying a new update, so rollback has a restore target.
  */
 export function backupCurrentOtaState() {
+  if (!isBetaFeatureEnabled("otaRollback")) return;
   try {
     const runtime = getLiveUpdatesRuntime();
     storage.set(OTA_BACKUP_IS_EMBEDDED_KEY, runtime.isEmbeddedLaunch);
@@ -875,6 +877,7 @@ export function backupCurrentOtaState() {
  * Returns the backup OTA state saved before the last update, or null if none.
  */
 export function getOtaBackupInfo() {
+  if (!isBetaFeatureEnabled("otaRollback")) return null;
   try {
     const isEmbedded = storage.getBoolean(OTA_BACKUP_IS_EMBEDDED_KEY);
     if (isEmbedded === undefined) return null;
@@ -925,6 +928,11 @@ export function clearOtaBackup() {
  * @returns {Promise<{ status: 'rolled_back' | 'disabled' | 'dev_mode' | 'already_embedded' | 'error', error?: string }>}
  */
 export async function rollbackOtaToEmbedded() {
+  if (!isBetaFeatureEnabled("otaRollback")) {
+    console.log("[OTA Rollback] Disabled via BETA_FEATURES.otaRollback.");
+    return { status: "disabled" };
+  }
+
   if (__DEV__) {
     console.log("[OTA Rollback] Skipped in __DEV__");
     return { status: "dev_mode" };

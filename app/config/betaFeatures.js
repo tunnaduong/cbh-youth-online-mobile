@@ -21,6 +21,8 @@ export const BETA_FEATURES = {
   batteryOptimization: 0,
   /** WebRTC video calls (header video button, video callback, camera/video call flows; voice calls stay enabled). */
   videoCall: 0,
+  /** User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service). */
+  otaRollback: 0,
 };
 
 /**
