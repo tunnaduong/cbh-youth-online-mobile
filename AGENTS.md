@@ -159,8 +159,7 @@ must be gated behind a `0` / `1` prop in `BETA_FEATURES`
 - **When adding a new feature**: if a new feature is experimental or unstable,
   consider adding it behind a `0`/`1` prop in `BETA_FEATURES` until it is
   proven stable.
-- **Keep at `0` until told**: keep beta props at `0` unless the user explicitly
-  asks to flip a prop to `1` for testing on `dhphuc`.
+- **Enabled (`1`) on `dhphuc`, auto-reset to `0` on `main`**: keep beta props at `1` on `dhphuc` so `preview` builds and OTAs can test them; only merging into `main` flips them back to `0`.
 - **CI auto-resets to `0` on `main`**: merging into `main` automatically runs
   `node scripts/set-beta-features.js 0` in GitHub Actions
   (`build-number.yml`, `ota-update.yml` for `production`, and
@@ -171,12 +170,12 @@ must be gated behind a `0` / `1` prop in `BETA_FEATURES`
   `BETA_FEATURES` and remove its `isBetaFeatureEnabled(...)` checks so it
   becomes a permanent, streamlined feature independent of the beta switch.
 
-| Prop | Giá trị hiện tại | Tính năng |
+| Prop | Giá trị hiện tại (dhphuc) | Tính năng |
 |---|---|---|
-| `bubbleChat` | `0` | Android 11+ chat bubbles (Settings + conversation menu + native hook) |
-| `batteryOptimization` | `0` | Android battery-optimization startup prompt & Settings rows |
-| `videoCall` | `0` | WebRTC video calling UI/flows (voice calling stays enabled) |
-| `otaRollback` | `0` | User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service) |
+| `bubbleChat` | `1` | Android 11+ chat bubbles (Settings + conversation menu + native hook) |
+| `batteryOptimization` | `1` | Android battery-optimization startup prompt & Settings rows |
+| `videoCall` | `1` | WebRTC video calling UI/flows (voice calling stays enabled) |
+| `otaRollback` | `1` | User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service) |
 
 ---
 
