@@ -3,7 +3,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { View, TouchableOpacity, StyleSheet } from "react-native";
 import MediaShimmer from "./MediaShimmer";
 import { Ionicons } from "@expo/vector-icons";
-import { useVideoPlayer, VideoView, AudioSession } from "expo-video";
+import { useVideoPlayer, VideoView } from "expo-video";
 import VideoPlayerModal from "./VideoPlayerModal";
 import VideoThumbnail from "./VideoThumbnail";
 
@@ -27,17 +27,18 @@ const ActiveVideoTile = ({ uri, borderRadius, onOpenFullscreen, interactive }) =
   const player = useVideoPlayer(uri || null, (p) => {
     p.loop = true;
     p.muted = true;
+    // Don't interrupt system audio (e.g. music app) while video starts muted.
+    p.audioMixingMode = "mixWithOthers";
     if (uri) p.play();
   });
 
-  // Don't interrupt system audio (e.g. music app) while video is muted.
-  // expo-video takes over AVAudioSession even for muted playback by default;
-  // switching to mixWithOthers prevents it from ducking or stopping background audio.
+  // Keep audioMixingMode in sync with the mute button:
+  // muted → mixWithOthers (don't interrupt background audio),
+  // unmuted → doNotMix (take over audio session for audible playback).
   useEffect(() => {
-    AudioSession.setAudioModeAsync({
-      interruptionMode: muted ? "mixWithOthers" : "doNotMix",
-    }).catch(() => {});
-  }, [muted]);
+    if (!player) return;
+    player.audioMixingMode = muted ? "mixWithOthers" : "doNotMix";
+  }, [player, muted]);
 
   useEffect(() => {
     console.log("[InlineVideoPlayer] player changed", { uri, player });
