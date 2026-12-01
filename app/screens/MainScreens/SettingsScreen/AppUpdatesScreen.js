@@ -295,7 +295,7 @@ export default function AppUpdatesScreen({ navigation }) {
             <View style={{ flex: 1, marginLeft: 14 }}>
               <Text style={[styles.heroTitle, { color: theme.text }]}>CBH Online</Text>
               <Text style={[styles.heroSubtitle, { color: theme.subText }]}>
-                {t("about.appVersion", "Phiên bản ứng dụng")} {Application.nativeApplicationVersion || "6.7.5"} ({Application.nativeBuildVersion || "1103"})
+                {t("about.appVersion", "Phiên bản ứng dụng")} {Application.nativeApplicationVersion || "6.7.7"} ({Application.nativeBuildVersion || "1103"})
               </Text>
               <View style={[styles.heroChip, { backgroundColor: tint(runningUpdate.isOtaActive ? "#22C55E" : "#64748B", isDarkMode) }]}>
                 <Ionicons
@@ -519,7 +519,7 @@ export default function AppUpdatesScreen({ navigation }) {
                 {t("about.baseAppVersion", "Phiên bản gốc (Base)")}
               </Text>
               <Text style={[styles.updateValue, { color: theme.text }]}>
-                {Application.nativeApplicationVersion || "6.7.5"} (Build {Application.nativeBuildVersion || "1103"})
+                {Application.nativeApplicationVersion || "6.7.7"} (Build {Application.nativeBuildVersion || "1103"})
               </Text>
             </View>
 
