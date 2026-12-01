@@ -153,7 +153,7 @@
       },
       "minNativeBuild": 1193
     },
-    "runtimeVersion": "7.5.0",
+    "runtimeVersion": "10.0.0",
     "updates": {
       "enabled": true,
       "url": "https://api.chuyenbienhoa.com/v1.0/ota/manifest",
