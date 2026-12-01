@@ -12,7 +12,7 @@ import axiosInstance, { setSessionExpiredHandler } from "../services/api/axiosIn
 import { getEcho } from "../services/echo/echo";
 import i18n from "../i18n";
 import { useSessionReset } from "./SessionContext";
-import { WEB_SESSION_KEYS } from "../utils/webSession";
+import { WEB_SESSION_KEYS, markWebSessionsStale } from "../utils/webSession";
 import { releasePushToken } from "../utils/pushToken";
 import {
   getSavedAccounts,
@@ -304,6 +304,9 @@ export const AuthProvider = ({ children }) => {
   const endHandedOverWebSessions = async () => {
     try {
       await axiosInstance.post("/v1.0/web-session/revoke", null, { timeout: 5000 });
+      // Their cookies are dead now: the next page hands off afresh instead of
+      // loading with the revoked one.
+      markWebSessionsStale();
     } catch {}
   };
 

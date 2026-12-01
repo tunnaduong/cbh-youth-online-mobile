@@ -271,6 +271,10 @@ export default function WebAppScreen({ navigation, route }) {
             onError={() => setLoadFailed(true)}
             allowsBackForwardNavigationGestures
             pullToRefreshEnabled
+            // Android: tell parent gesture/scroll responders not to intercept
+            // touch events so the page and horizontal tables swipe freely.
+            nestedScrollEnabled
+            scrollEnabled
             allowsInlineMediaPlayback
             startInLoadingState
             renderLoading={renderLoading}

@@ -107,11 +107,14 @@ jobs:
           echo "build_number=$BUILD_NUM" >> $GITHUB_OUTPUT
           echo "min_native_build=$MIN_NATIVE" >> $GITHUB_OUTPUT
 
-      - name: Ensure app.json matches target channel and build number
+      - name: Ensure app.json matches target channel, build number, and beta flags
         run: |
           node scripts/set-ota-channel.js "${{ steps.meta.outputs.channel }}"
           node scripts/set-build-number.js "${{ steps.meta.outputs.build_number }}"
           node scripts/set-commit-time.js
+          if [ "${{ steps.meta.outputs.channel }}" = "production" ]; then
+            node scripts/set-beta-features.js 0
+          fi
 
       - name: Export update bundle with Expo CLI
         run: npx expo export --platform android --platform ios --output-dir dist

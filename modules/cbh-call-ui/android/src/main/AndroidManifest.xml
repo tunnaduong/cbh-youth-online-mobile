@@ -29,5 +29,13 @@
     <receiver
       android:name="expo.modules.cbhcallui.CallActionReceiver"
       android:exported="false" />
+
+    <activity
+      android:name="expo.modules.cbhcallui.RestartActivity"
+      android:process=":restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
   </application>
 </manifest>

@@ -51,6 +51,21 @@ export const WEB_SESSION_KEYS = Object.values(HANDED_OFF_KEYS);
 
 const tokenFingerprint = (token) => token.slice(-16);
 
+// Marker for a store whose web session the API has just ended
+// (POST /web-session/revoke, see AuthContext's endHandedOverWebSessions).
+// It matches no token, so the next page opened there hands off again -
+// otherwise switching to another account and back reused the revoked
+// cookie: the page got a 401, jumped to the site's login form and the app
+// had to hand off a second time (login form + maintenance flash).
+const STALE_MARKER = "stale";
+
+/** Forget that the stores hold a live session, after the API revoked it. */
+export function markWebSessionsStale() {
+  WEB_SESSION_KEYS.forEach((key) => {
+    if (storage.contains(key)) storage.set(key, STALE_MARKER);
+  });
+}
+
 /**
  * Returns the URL to open for `url` (`parts` being its parseUrlParts result)
  * in the given cookie store (`"browser"` or `"webview"`): the site's

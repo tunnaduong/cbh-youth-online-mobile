@@ -57,8 +57,17 @@ export default function UpdatePromptModal({
       reloadTimerRef.current = null;
     }
     try {
+      // Close the Modal first and let its fade-out animation/native window unmount
+      // completely before tearing down or relaunching the React runtime.
       onDismiss?.();
-      await reloadApp();
+      await new Promise((r) => setTimeout(r, 450));
+      const reloadRes = await reloadApp();
+      if (!reloadRes?.reloaded) {
+        Alert.alert(
+          t("ota.updateCompleteTitle", "Cập nhật hoàn tất!"),
+          t("ota.updateCompleteMessage", "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.")
+        );
+      }
     } catch (e) {
       console.error("[OTA Modal] reloadApp error:", e?.message || e);
     }
@@ -187,22 +196,11 @@ export default function UpdatePromptModal({
         setStatus(STATUS.RESTARTING);
         console.log("[OTA Modal] State transitioned to RESTARTING.");
 
-        Alert.alert(
-          t("ota.updateCompleteTitle", "Cập nhật hoàn tất!"),
-          t("ota.updateCompleteMessage", "Cập nhật hoàn tất! Nhấn OK để khởi động lại ứng dụng với phiên bản mới."),
-          [
-            {
-              text: t("common.ok", "OK"),
-              onPress: triggerSafeReload,
-            },
-          ],
-          { cancelable: false }
-        );
-
-        // Fallback auto reload after 4s if user doesn't press OK
+        // Wait briefly so the 100% progress bar finishes and the user sees the
+        // restarting state cleanly, without stacking a native Alert over the Modal.
         reloadTimerRef.current = setTimeout(() => {
           triggerSafeReload();
-        }, 4000);
+        }, 1200);
       } else if (res.status === "up_to_date") {
         console.log("[OTA Modal] Client is already at latest version. Closing modal cleanly.");
         onDismiss?.();
@@ -462,6 +460,19 @@ export default function UpdatePromptModal({
                   >
                     <Text style={styles.updateButtonText}>
                       {t("common.understand", "Đã hiểu")}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {status === STATUS.RESTARTING && (
+                  <TouchableOpacity
+                    style={[styles.updateButton, { backgroundColor: theme.primary, flex: 1 }]}
+                    onPress={triggerSafeReload}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="refresh-outline" size={18} color="#ffffff" style={{ marginRight: 6 }} />
+                    <Text style={styles.updateButtonText}>
+                      {t("ota.restartNow", "Khởi động lại ngay")}
                     </Text>
                   </TouchableOpacity>
                 )}

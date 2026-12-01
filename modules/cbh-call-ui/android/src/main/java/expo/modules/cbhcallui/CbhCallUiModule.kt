@@ -21,7 +21,10 @@ class CbhCallUiModule : Module() {
     OnStartObserving { observing = true }
     OnStopObserving { observing = false }
 
-    Constants("platformUi" to "android-fullscreen")
+    Constants(
+      "platformUi" to "android-fullscreen",
+      "hasSafeRestart" to true
+    )
 
     Function("setSession") { apiBase: String, token: String ->
       CallStore.setSession(context, apiBase, token)
@@ -74,18 +77,30 @@ class CbhCallUiModule : Module() {
       }
     }
 
-    /** Relaunches the app (alarm + kill) so an OTA bundle loads even if reloadAsync fails. */
+    /**
+     * Relaunches the app via RestartActivity (:restart process) so the main process
+     * exits cleanly and restarts from the foreground without AlarmManager / BAL blocks.
+     */
     Function("restartApp") {
       val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-      if (launch != null) {
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val pending = android.app.PendingIntent.getActivity(
-          context, 0, launch,
-          android.app.PendingIntent.FLAG_CANCEL_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-        )
-        val alarm = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-        alarm.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 300, pending)
-        android.os.Process.killProcess(android.os.Process.myPid())
+        ?: return@Function false
+      val component = launch.component ?: return@Function false
+      val relaunch = Intent.makeRestartActivityTask(component)
+      val helper = Intent(context, RestartActivity::class.java).apply {
+        putExtra(RestartActivity.EXTRA_RESTART_INTENT, relaunch)
+        putExtra(RestartActivity.EXTRA_MAIN_PID, android.os.Process.myPid())
+      }
+      return@Function try {
+        val activity = appContext.currentActivity
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+          activity.startActivity(helper)
+        } else {
+          helper.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(helper)
+        }
+        true
+      } catch (_: Throwable) {
+        false
       }
     }
 

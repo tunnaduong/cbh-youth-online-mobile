@@ -460,3 +460,64 @@ index fa1fb9a..ff88701 100644
    }
  
    /**
+diff --git a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
+index 14a9ce5..c5501e9 100644
+--- a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
++++ b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
+@@ -336,10 +336,14 @@ public final class ErrorRecovery: NSObject {
+     previousFatalExceptionHandler = RCTGetFatalExceptionHandler()
+ 
+     RCTSetFatalHandler { error in
+-      self.handle(error: error! as NSError)
++      if let error = error {
++        self.handle(error: error as NSError)
++      }
+     }
+     RCTSetFatalExceptionHandler { exception in
+-      self.handle(exception: exception!)
++      if let exception = exception {
++        self.handle(exception: exception)
++      }
+     }
+   }
+ 
+@@ -381,13 +385,20 @@ public final class ErrorRecovery: NSObject {
+       }
+ 
+       logger.error(cause: UpdatesError.errorRecoveryFatalException(serializedError: serializedError), code: .jsRuntimeError)
+-      let data = serializedError.data(using: .utf8)!
++      guard let data = serializedError.data(using: .utf8) else {
++        return
++      }
+       let errorLogFile = ErrorRecovery.errorLogFile()
+       if FileManager.default.fileExists(atPath: errorLogFile.path) {
+         if let fileHandle = FileHandle(forWritingAtPath: errorLogFile.path) {
+-          fileHandle.seekToEndOfFile()
+-          fileHandle.write(data)
+-          fileHandle.closeFile()
++          do {
++            try fileHandle.seekToEnd()
++            try fileHandle.write(contentsOf: data)
++            try fileHandle.close()
++          } catch {
++            try? fileHandle.close()
++            logger.error(cause: UpdatesError.errorRecoveryCouldNotWriteToLog(cause: error))
++          }
+         }
+       } else {
+         do {
+diff --git a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
+index edc2151..a02a1be 100644
+--- a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
++++ b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
+@@ -90,8 +90,8 @@ final class RelaunchProcedure: StateMachineProcedure {
+           procedureContext.resetStateAfterRestart()
+           procedureContext.onComplete()
+         } else {
+-          // swiftlint:disable:next force_unwrapping
+-          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: error!))
++          let relaunchError = error ?? UpdatesError.appLoaderTaskUnexpectedErrorDuringLaunch
++          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: relaunchError))
+           self.errorBlock(UpdatesReloadException())
+           procedureContext.onComplete()
+         }

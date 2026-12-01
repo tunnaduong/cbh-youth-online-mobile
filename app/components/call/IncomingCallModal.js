@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import FastImage from "../FastImage";
 import { AvatarFrameWrap } from "../profile/AvatarFrame";
 import UserNameRow from "../profile/UserNameRow";
+import { VIDEO_CALL_ENABLED } from "../../services/call/callConfig";
 
 const { width } = Dimensions.get("window");
 
@@ -57,7 +58,7 @@ export default function IncomingCallModal({
     (caller.username
       ? `https://api.chuyenbienhoa.com/v1.0/users/${caller.username}/avatar`
       : null);
-  const isVideo = call.type === "video";
+  const isVideo = VIDEO_CALL_ENABLED && call.type === "video";
 
   return (
     <Modal visible={visible} transparent animationType="fade">

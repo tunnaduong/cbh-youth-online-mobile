@@ -184,6 +184,10 @@ export function resolveNotificationTarget({ type, data, actor }) {
     return { screen: "PostScreen", params: { postId: topicId } };
   }
 
+  if (type === "new_post_from_following" && topicId) {
+    return { screen: "PostScreen", params: { postId: topicId } };
+  }
+
   if (type === "followed") {
     if (actorUsername && !isAnonymous) {
       return { screen: "ProfileScreen", params: { username: actorUsername } };

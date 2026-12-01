@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import NativeModule from "../../../modules/hmy-bubble";
 import { storage } from "../../global/storage";
+import { isBetaFeatureEnabled } from "../../config/betaFeatures";
 
 /**
  * Android chat bubbles (modules/hmy-bubble): a new chat message becomes a system
@@ -21,11 +22,15 @@ const safe = (fn, fallback = undefined) => {
   }
 };
 
-/** Bubbles exist from Android 11 (API 30). */
-export const bubbleChatAvailable =
+const nativeBubbleSupported =
   !!Native && Platform.OS === "android" && Number(Platform.Version) >= 30;
 
+/** Bubbles exist from Android 11 (API 30) and are gated behind BETA_FEATURES.bubbleChat. */
+export const bubbleChatAvailable =
+  isBetaFeatureEnabled("bubbleChat") && nativeBubbleSupported;
+
 export function isBubbleChatEnabled() {
+  if (!isBetaFeatureEnabled("bubbleChat")) return false;
   try {
     return storage.getBoolean(BUBBLE_ENABLED_KEY) ?? false;
   } catch {
@@ -60,24 +65,27 @@ export function setNativeBubbleSession(apiBase, token) {
 }
 
 export function clearNativeBubbleSession() {
-  if (bubbleChatAvailable) safe(() => Native.clearSession());
+  if (nativeBubbleSupported) safe(() => Native.clearSession());
 }
 
 /** Re-applies the saved preference to the native side (app start). */
 export function syncBubbleChatEnabled() {
-  if (bubbleChatAvailable) safe(() => Native.setEnabled(isBubbleChatEnabled()));
+  if (!nativeBubbleSupported) return;
+  safe(() =>
+    Native.setEnabled(isBetaFeatureEnabled("bubbleChat") && isBubbleChatEnabled())
+  );
 }
 
 /** The user is reading this conversation in the app: drop its bubble. */
 export function dismissBubble(conversationId) {
-  if (bubbleChatAvailable && conversationId != null) {
+  if (nativeBubbleSupported && conversationId != null) {
     safe(() => Native.dismiss(String(conversationId)));
   }
 }
 
 /** Inside the bubble window: fold the bubble back. */
 export function collapseBubble() {
-  if (bubbleChatAvailable) safe(() => Native.collapse());
+  if (nativeBubbleSupported) safe(() => Native.collapse());
 }
 
 /**
@@ -86,7 +94,7 @@ export function collapseBubble() {
  * call itself runs in the main app.
  */
 export function openAppAt(conversationId, call) {
-  if (bubbleChatAvailable) safe(() => Native.openApp(String(conversationId), call || null));
+  if (nativeBubbleSupported) safe(() => Native.openApp(String(conversationId), call || null));
 }
 
 /** Opens this conversation as an expanded bubble (the "Open in bubble" menu item). */

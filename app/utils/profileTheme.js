@@ -95,6 +95,24 @@ export function normalizeTheme(theme) {
   };
 }
 
+/**
+ * The role badge after the name: "admin" ([QTV]), "teacher" ([GV]) or null.
+ * The API sends `is_admin` / `is_teacher` inside the author's
+ * `profile_theme`. Read from the raw theme, not through normalizeTheme -
+ * the flags are never saved with a theme.
+ */
+export function getStaffBadge(theme) {
+  if (!theme || typeof theme !== "object") return null;
+  if (theme.is_admin === true) return "admin";
+  if (theme.is_teacher === true) return "teacher";
+  return null;
+}
+
+/** Like getStaffBadge, from an account's `role` (profile screen). */
+export function staffBadgeForRole(role) {
+  return role === "admin" || role === "teacher" ? role : null;
+}
+
 /** Trộn một màu hex với đen/trắng: ratio > 0 làm sáng, < 0 làm tối. */
 export function shade(hex, ratio) {
   const target = ratio > 0 ? 255 : 0;

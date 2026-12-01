@@ -779,6 +779,14 @@
     "lastChecked": "Last checked",
     "otaExplanation": "OTA (Over-The-Air) updates allow you to quickly receive new features and bug fixes upon launching the app without reinstalling.",
     "updatesDisabledNotice": "This installation build does not support automatic OTA updates.",
+    "rollbackTitle": "Restore original build",
+    "rollbackDesc": "If the OTA update has bugs, you can roll back to the original embedded build.",
+    "rollbackButton": "Roll back to original build",
+    "rollbackConfirmTitle": "Roll back to original build?",
+    "rollbackConfirmMessage": "The app will remove the OTA update and restart with the original embedded build. You can update again at any time.",
+    "rollbackSuccess": "Rolled back to the original build. The app is restarting...",
+    "rollbackError": "Could not perform rollback. Please try again.",
+    "rollbackAlreadyEmbedded": "The app is already running the original embedded build.",
     "copyright": "© Fatties Software Education Solutions Co., Ltd. - Built by students, for students."
   },
   "ota": {
@@ -808,7 +816,8 @@
     "updateNow": "Update Now",
     "downloadProgress": "Downloading: {{percent}}%",
     "updateCompleteTitle": "Update Complete!",
-    "updateCompleteMessage": "Update complete! Restart app to continue."
+    "updateCompleteMessage": "Update complete! Restart app to continue.",
+    "restartNow": "Restart Now"
   },
   "chatConversation": {
     "openInBubbleFailed": "Could not open the bubble.",
@@ -1023,6 +1032,7 @@
     "reactedMessage": "reacted",
     "toYourMessage": "to your message",
     "followedYou": "started following you",
+    "newPostFromFollowing": "just posted:",
     "purchasedMaterial": "purchased your material",
     "ratedMaterial": "rated your material",
     "systemSentMessage": "You have a system notification",

@@ -59,6 +59,7 @@ import {
   photoRows,
   useProfilePhotos,
 } from "../../../components/profile/ProfilePhotoGallery";
+import ImageViewing from "react-native-image-viewing";
 import {
   ProfileVideoViewer,
   VideoGridRow,
@@ -157,6 +158,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
   const [followed, setFollowed] = useState(false);
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [showMilestonesModal, setShowMilestonesModal] = useState(false);
+  const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
   const { t } = useTranslation();
   // One object per real change: a new one on every render made the list
   // re-render all of its rows each time anything on this screen changed.
@@ -1090,7 +1092,11 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           {/* Avatar row: avatar overlaps cover, name beside it */}
           <View style={{ paddingHorizontal: 16, marginTop: -40 }}>
             <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 12 }}>
-              <View style={{ position: "relative", backgroundColor: theme.background, borderRadius: 999 }}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setAvatarViewerVisible(true)}
+                style={{ position: "relative", backgroundColor: theme.background, borderRadius: 999 }}
+              >
                 <FastImage
                   source={{
                     uri: isCurrentUser ? getAvatarUrl(userId) : userData?.profile?.profile_picture,
@@ -1104,7 +1110,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                     <View style={{ width: 14, height: 14, backgroundColor: "#16a34a", borderRadius: 999 }}></View>
                   </View>
                 ) : null}
-              </View>
+              </TouchableOpacity>
               <View style={{ paddingBottom: 16, flex: 1 }}>
                 {/* One line: a long name ends in "…" so the name icon and
                     the tick stay beside it. */}
@@ -1112,6 +1118,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                   name={userData?.profile?.profile_name}
                   theme={profileTheme}
                   tier={userData?.member_tier}
+                  role={userData?.role || userData?.profile?.role || null}
                   variant="full"
                   verified={!!userData?.profile?.verified}
                   verifiedSize={23}
@@ -1542,6 +1549,14 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           visible={reportModalVisible}
           onClose={() => setReportModalVisible(false)}
           onSubmit={handleReportSubmit}
+        />
+        <ImageViewing
+          images={[{ uri: isCurrentUser ? getAvatarUrl(userId) : userData?.profile?.profile_picture }]}
+          imageIndex={0}
+          visible={avatarViewerVisible}
+          onRequestClose={() => setAvatarViewerVisible(false)}
+          swipeToCloseEnabled={true}
+          doubleTapToZoomEnabled={true}
         />
         <CustomLoading
           size={50}

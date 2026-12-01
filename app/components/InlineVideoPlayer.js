@@ -27,8 +27,18 @@ const ActiveVideoTile = ({ uri, borderRadius, onOpenFullscreen, interactive }) =
   const player = useVideoPlayer(uri || null, (p) => {
     p.loop = true;
     p.muted = true;
+    // Don't interrupt system audio (e.g. music app) while video starts muted.
+    p.audioMixingMode = "mixWithOthers";
     if (uri) p.play();
   });
+
+  // Keep audioMixingMode in sync with the mute button:
+  // muted → mixWithOthers (don't interrupt background audio),
+  // unmuted → doNotMix (take over audio session for audible playback).
+  useEffect(() => {
+    if (!player) return;
+    player.audioMixingMode = muted ? "mixWithOthers" : "doNotMix";
+  }, [player, muted]);
 
   useEffect(() => {
     console.log("[InlineVideoPlayer] player changed", { uri, player });

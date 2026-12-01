@@ -146,6 +146,39 @@ Trước khi publish OTA hoặc tạo native build mới, tự trả lời:
 
 ---
 
+## Beta feature flags (`app/config/betaFeatures.js`)
+
+New or unfinished features that are experimental or too unstable for production
+must be gated behind a `0` / `1` prop in `BETA_FEATURES`
+(`app/config/betaFeatures.js`) instead of deleting code:
+
+- **Values (`0` = hidden for prod, `1` = enabled)**: controlled strictly in JS
+  source code (never exposed as a user-facing toggle), so an OTA update can flip
+  a prop to `1` once the JS implementation is stable without needing a native
+  build.
+- **When adding a new feature**: if a new feature is experimental or unstable,
+  consider adding it behind a `0`/`1` prop in `BETA_FEATURES` until it is
+  proven stable.
+- **Enabled (`1`) on `dhphuc`, auto-reset to `0` on `main`**: keep beta props at `1` on `dhphuc` so `preview` builds and OTAs can test them; only merging into `main` flips them back to `0`.
+- **CI auto-resets to `0` on `main`**: merging into `main` automatically runs
+  `node scripts/set-beta-features.js 0` in GitHub Actions
+  (`build-number.yml`, `ota-update.yml` for `production`, and
+  `app-store-upload.yml`), ensuring production builds and production OTAs always
+  ship with beta props at `0`.
+- **Graduating out of beta**: only when the user confirms a feature is stable
+  enough or ready to ship permanently on `main`, remove that feature's key from
+  `BETA_FEATURES` and remove its `isBetaFeatureEnabled(...)` checks so it
+  becomes a permanent, streamlined feature independent of the beta switch.
+
+| Prop | Giá trị hiện tại (dhphuc) | Tính năng |
+|---|---|---|
+| `bubbleChat` | `1` | Android 11+ chat bubbles (Settings + conversation menu + native hook) |
+| `batteryOptimization` | `1` | Android battery-optimization startup prompt & Settings rows |
+| `videoCall` | `1` | WebRTC video calling UI/flows (voice calling stays enabled) |
+| `otaRollback` | `1` | User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service) |
+
+---
+
 ## Repo rules (details in INFO.md)
 
 - Work on branch `dhphuc`; conventional English commit messages.

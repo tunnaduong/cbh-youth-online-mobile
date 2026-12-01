@@ -1,3 +1,5 @@
+import { isBetaFeatureEnabled } from "../../config/betaFeatures";
+
 /**
  * Master feature flag for WebRTC Voice & Video calls.
  * When `CALL_FEATURES_ENABLED` is `false`:
@@ -8,3 +10,7 @@
  * Toggle to `true` to fully enable real WebRTC calling app-wide.
  */
 export const CALL_FEATURES_ENABLED = true;
+
+/** Video calling is gated separately via BETA_FEATURES.videoCall while voice calls remain enabled. */
+export const VIDEO_CALL_ENABLED =
+  CALL_FEATURES_ENABLED && isBetaFeatureEnabled("videoCall");

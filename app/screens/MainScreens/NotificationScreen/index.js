@@ -35,7 +35,7 @@ import { useTranslation } from "react-i18next";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import StyledName from "../../../components/profile/StyledName";
 import NameIcon from "../../../components/profile/NameIcon";
-import { getNameIcon } from "../../../utils/profileTheme";
+import { getNameIcon, getStaffBadge } from "../../../utils/profileTheme";
 import { AvatarFrameWrap } from "../../../components/profile/AvatarFrame";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -140,6 +140,9 @@ const formatNotificationMessage = (notification, t) => {
       return t('notifications.mentionedInPost');
     case "followed":
       return t('notifications.followedYou');
+    case "new_post_from_following":
+      return `${t('notifications.newPostFromFollowing')} "${data?.topic_title || ""}"`;
+
     case "points_gifted":
       return `${t('notifications.giftedPoints', { amount: Number(data?.amount || 0).toLocaleString() })}${data?.message ? `: "${data.message}"` : ""}`;
     case "story_reacted":
@@ -698,7 +701,7 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
                 <StyledName theme={actorTheme} variant="compact" style={[styles.actorName, { color: theme.text }]}>
                   {userName}
                 </StyledName>
-                {getNameIcon(actorTheme) ? " " : ""}
+                {getNameIcon(actorTheme) || getStaffBadge(actorTheme) ? " " : ""}
                 <NameIcon theme={actorTheme} size={13} />
                 {" "}{displayContent}
               </>
