@@ -912,12 +912,15 @@ export function clearOtaBackup() {
 }
 
 /**
- * Rolls back the running OTA bundle to the embedded binary by sending the
- * x-ota-user-rollback: 1 header to the manifest endpoint, which triggers
- * the server to return a rollBackToEmbedded directive for this request only.
+ * Rolls back the running OTA bundle to the embedded binary by temporarily setting
+ * `expo-channel-name` to `<channel>-rollback`, which triggers the server to return
+ * a `rollBackToEmbedded` directive for this request only.
  *
- * The override header is cleared before reloading so subsequent cold starts
- * never pick up the rollback flag.
+ * `expo-updates` rejects runtime header overrides for keys not declared in build-time
+ * `updates.requestHeaders` (only `expo-channel-name` is declared on shipped binaries),
+ * so signaling via the channel suffix works on all installed builds without a rebuild.
+ *
+ * The override is always restored to the active channel before returning/reloading.
  *
  * @returns {Promise<{ status: 'rolled_back' | 'disabled' | 'dev_mode' | 'already_embedded' | 'error', error?: string }>}
  */
@@ -938,41 +941,56 @@ export async function rollbackOtaToEmbedded() {
     return { status: "disabled" };
   }
 
+  if (typeof Updates.setUpdateRequestHeadersOverride !== "function") {
+    return {
+      status: "error",
+      error: "Phiên bản ứng dụng hiện tại không hỗ trợ khôi phục bản gốc.",
+    };
+  }
+
   const channel = getOtaChannel();
+  const rollbackChannel = `${channel}-rollback`;
 
   try {
-    // Set the rollback header so the server returns rollBackToEmbedded for this request.
-    if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
-      await Updates.setUpdateRequestHeadersOverride({
-        "expo-channel-name": channel,
-        "x-ota-user-rollback": "1",
-      });
-    }
+    // Signal rollback via `<channel>-rollback` in `expo-channel-name` (the only header key
+    // permitted by build-time `updates.requestHeaders`).
+    await Updates.setUpdateRequestHeadersOverride({
+      "expo-channel-name": rollbackChannel,
+    });
 
-    console.log("[OTA Rollback] Calling fetchUpdateAsync with rollback header...");
+    console.log(`[OTA Rollback] Calling fetchUpdateAsync with channel "${rollbackChannel}"...`);
     const result = await Updates.fetchUpdateAsync();
     console.log("[OTA Rollback] fetchUpdateAsync result:", JSON.stringify({
       isNew: result?.isNew,
       isRollBack: result?.isRollBackToEmbedded,
     }));
 
-    // Clear OTA metadata and the rollback header BEFORE reloading.
-    clearStoredActiveOtaMetadata();
-    if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
-      await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
+    if (!result?.isRollBackToEmbedded) {
+      console.warn("[OTA Rollback] Server/runtime did not apply rollBackToEmbedded directive.");
+      return {
+        status: "error",
+        error: "Không thể thực hiện rollback. Vui lòng thử lại sau.",
+      };
     }
+
+    // Clear OTA metadata only after native expo-updates confirms the rollback directive.
+    clearStoredActiveOtaMetadata();
+    try {
+      if (storage.contains(OTA_APPLY_ATTEMPT_ID_KEY)) {
+        storage.delete(OTA_APPLY_ATTEMPT_ID_KEY);
+      }
+    } catch {}
     clearOtaBackup();
 
     return { status: "rolled_back" };
   } catch (err) {
     console.error("[OTA Rollback] Error:", err?.message || err);
-    // Best-effort: remove the rollback header so the app doesn't get stuck.
-    try {
-      if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
-        await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
-      }
-    } catch {}
     return { status: "error", error: err?.message || "Không thể thực hiện rollback." };
+  } finally {
+    // Always restore the active channel header override before returning or reloading.
+    try {
+      await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
+    } catch {}
   }
 }
 

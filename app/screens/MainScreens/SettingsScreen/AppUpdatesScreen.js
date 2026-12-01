@@ -218,6 +218,9 @@ export default function AppUpdatesScreen({ navigation }) {
                 text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
                 text2: t("about.rollbackSuccess", "Đã quay về bản cài gốc. Ứng dụng đang khởi động lại..."),
               });
+              setTimeout(() => {
+                reloadApp();
+              }, 800);
             } else if (result.status === "already_embedded") {
               Toast.show({
                 type: "info",
