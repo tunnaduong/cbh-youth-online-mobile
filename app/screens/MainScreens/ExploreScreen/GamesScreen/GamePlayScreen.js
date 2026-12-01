@@ -222,7 +222,9 @@ export default function GamePlayScreen({ navigation, route }) {
           )}
         />
       ) : (
-        <View style={[styles.loading, { backgroundColor: theme.background }]}>
+        // In the flow under the header (not absolute like renderLoading's),
+        // so the header stays put while a session is being handed over.
+        <View style={[styles.loadingInFlow, { backgroundColor: theme.background }]}>
           <CustomLoading size={56} />
         </View>
       )}
@@ -262,4 +264,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  loadingInFlow: { flex: 1, alignItems: "center", justifyContent: "center" },
 });
