@@ -3,8 +3,10 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Dimensions,
   KeyboardAvoidingView,
   LayoutAnimation,
+  PixelRatio,
   Platform,
   StyleSheet,
   Text,
@@ -16,6 +18,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Application from "expo-application";
 import * as ImagePicker from "expo-image-picker";
 import Toast from "react-native-toast-message";
 import { useTranslation } from "react-i18next";
@@ -28,7 +31,9 @@ import { tint } from "../../../components/settings/SettingsUI";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
 import { submitConfession } from "../../../services/api/Api";
+import { getRunningUpdateInfo } from "../../../services/ota/otaService";
 import { apiErrorMessage } from "../../../utils/apiMessage";
+import { getDeviceModel, getDeviceName } from "../../../utils/deviceInfo";
 import { openInAppBrowser } from "../../../utils/externalLink";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -62,6 +67,82 @@ function mimeFromUri(uri) {
   if (rawExt === "webp") return { ext: "webp", mime: "image/webp" };
   if (rawExt === "gif") return { ext: "gif", mime: "image/gif" };
   return { ext: "jpg", mime: "image/jpeg" };
+}
+
+function collectMobileConfessionDevicePayload() {
+  try {
+    const c = Platform.constants || {};
+    const deviceModel = getDeviceModel();
+    const deviceName = getDeviceName();
+    const brandModel =
+      Platform.OS === "android"
+        ? [c.Brand || c.Manufacturer, c.Model || deviceModel].filter(Boolean).join(" ")
+        : c.systemName || deviceModel;
+
+    let otaInfo = null;
+    let otaLabel = "embedded";
+    try {
+      const running = getRunningUpdateInfo();
+      otaInfo = {
+        is_ota_active: Boolean(running?.isOtaActive),
+        active_build: running?.activeBuildNumber || null,
+        channel: running?.activeChannel || running?.channel || null,
+        update_id: running?.updateId || null,
+        runtime_version: running?.runtimeVersion || null,
+      };
+      if (running?.isOtaActive && running?.activeBuildNumber) {
+        otaLabel = `Build ${running.activeBuildNumber} (${running.activeChannel || "ota"})`;
+      }
+    } catch {}
+
+    const win = Dimensions.get("window");
+    const scr = Dimensions.get("screen");
+    let timezone = null;
+    let locale = null;
+    try {
+      const resolved = Intl.DateTimeFormat().resolvedOptions();
+      timezone = resolved?.timeZone || null;
+      locale = resolved?.locale || null;
+    } catch {}
+
+    const appVersion = Application.nativeApplicationVersion || null;
+    const nativeBuild = Application.nativeBuildVersion || null;
+    const deviceInfo = [
+      brandModel || deviceName,
+      `${Platform.OS} ${Platform.Version}`,
+      appVersion || nativeBuild ? `v${appVersion || "?"} (${nativeBuild || "?"})` : null,
+      `ota ${otaLabel}`,
+    ]
+      .filter(Boolean)
+      .join(" | ")
+      .slice(0, 500);
+
+    const clientMeta = {
+      platform: Platform.OS,
+      os_version: String(Platform.Version),
+      brand: c.Brand || null,
+      manufacturer: c.Manufacturer || null,
+      model: c.Model || deviceModel,
+      device_name: deviceName,
+      system_name: c.systemName || null,
+      is_pad: Boolean(Platform.isPad),
+      is_tv: Boolean(Platform.isTV),
+      app_version: appVersion,
+      native_build: nativeBuild,
+      application_id: Application.applicationId || null,
+      ota: otaInfo,
+      window: { width: Math.round(win.width), height: Math.round(win.height) },
+      screen: { width: Math.round(scr.width), height: Math.round(scr.height) },
+      pixel_ratio: PixelRatio.get(),
+      font_scale: PixelRatio.getFontScale(),
+      timezone,
+      locale,
+    };
+
+    return { deviceInfo, clientMeta };
+  } catch {
+    return { deviceInfo: `${Platform.OS} ${Platform.Version}`, clientMeta: { platform: Platform.OS } };
+  }
 }
 
 export default function ConfessionScreen({ navigation }) {
@@ -142,6 +223,13 @@ export default function ConfessionScreen({ navigation }) {
       formData.append("category", category);
       formData.append("content", trimmed);
       formData.append("platform", Platform.OS === "ios" ? "ios" : "android");
+      const { deviceInfo, clientMeta } = collectMobileConfessionDevicePayload();
+      if (deviceInfo) {
+        formData.append("device_info", deviceInfo);
+      }
+      if (clientMeta) {
+        formData.append("client_meta", JSON.stringify(clientMeta));
+      }
       if (authorAlias.trim()) {
         formData.append("author_alias", authorAlias.trim());
       }
