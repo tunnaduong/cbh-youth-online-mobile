@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { storage } from "../global/storage";
 import { batteryOptimizationApi } from "../services/bubble/nativeBubble";
+import { isBetaFeatureEnabled } from "../config/betaFeatures";
 
 const ENABLED_KEY = "battery_prompt_enabled";
 
@@ -24,6 +25,7 @@ export function setBatteryPromptEnabled(enabled) {
 // bubbles arrive on time). Stops by itself once allowed; Settings can switch the
 // reminder off for good.
 export function askIgnoreBatteryOptimizations() {
+  if (!isBetaFeatureEnabled("batteryOptimization")) return;
   if (Platform.OS !== "android") return;
   try {
     if (!isBatteryPromptEnabled()) return;

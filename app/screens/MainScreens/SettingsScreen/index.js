@@ -41,6 +41,7 @@ import { batteryOptimizationApi } from "../../../services/bubble/nativeBubble";
 import { isBatteryPromptEnabled, setBatteryPromptEnabled } from "../../../utils/batteryOptimization";
 import { SettingItem, SettingSection, SettingTile, SectionHeader, ACCENT, tint } from "../../../components/settings/SettingsUI";
 import { getAiTranslatePreference, setAiTranslatePreference } from "../../../utils/aiTranslation";
+import { isBetaFeatureEnabled } from "../../../config/betaFeatures";
 
 export default function SettingsScreen({ navigation }) {
   const { userInfo } = useContext(AuthContext);
@@ -64,7 +65,9 @@ export default function SettingsScreen({ navigation }) {
   const { t, i18n } = useTranslation();
 
   // Android background use (battery optimisation): status + the start-up reminder.
-  const batteryApi = batteryOptimizationApi();
+  const batteryApi = isBetaFeatureEnabled("batteryOptimization")
+    ? batteryOptimizationApi()
+    : null;
   const [batteryIgnoring, setBatteryIgnoring] = useState(() => (batteryApi ? batteryApi.isIgnoring() : true));
   const [batteryRemind, setBatteryRemind] = useState(() => isBatteryPromptEnabled());
   const toggleBatteryRemind = (on) => {

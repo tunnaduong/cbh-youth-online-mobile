@@ -35,7 +35,8 @@ import { NativeRtcBridge } from "../components/call/NativeRtcBridge";
 import IncomingCallModal from "../components/call/IncomingCallModal";
 import ActiveCallModal from "../components/call/ActiveCallModal";
 import Toast from "react-native-toast-message";
-import { CALL_FEATURES_ENABLED } from "../services/call/callConfig";
+import { CALL_FEATURES_ENABLED, VIDEO_CALL_ENABLED } from "../services/call/callConfig";
+import { isBetaFeatureEnabled } from "../config/betaFeatures";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axiosInstance from "../services/api/axiosInstance";
 import { storage } from "../global/storage";
@@ -688,15 +689,19 @@ export const CallProvider = ({ children }) => {
 
   const beginIncomingRinging = useCallback(
     (call) => {
+      const effectiveType =
+        call.type === "video" && !VIDEO_CALL_ENABLED ? "audio" : call.type || "audio";
+      const effectiveCall =
+        effectiveType === call.type ? call : { ...call, type: effectiveType };
       processedSignalSeqRef.current = 0;
-      activeCallRef.current = call;
-      setActiveCall(call);
-      callTypeRef.current = call.type || "audio";
-      setCallType(call.type || "audio");
+      activeCallRef.current = effectiveCall;
+      setActiveCall(effectiveCall);
+      callTypeRef.current = effectiveType;
+      setCallType(effectiveType);
       callStatusRef.current = "ringing";
       setCallStatus("ringing");
-      startLocalRinging(call);
-      scheduleRingingRetries(call.id);
+      startLocalRinging(effectiveCall);
+      scheduleRingingRetries(effectiveCall.id);
 
       // Auto-disconnect callee after 60s if not answered
       clearRingingTimeout();
@@ -795,6 +800,9 @@ export const CallProvider = ({ children }) => {
           text1: "Tính năng gọi đang trong giai đoạn thử nghiệm",
           visibilityTime: 2500,
         });
+        return;
+      }
+      if (type === "video" && !VIDEO_CALL_ENABLED) {
         return;
       }
       try {
@@ -938,7 +946,9 @@ export const CallProvider = ({ children }) => {
       markAnsweredInApp(call.id);
       dismissOsIncomingCall(call.id);
 
-      const answerType = call.type || callTypeRef.current;
+      const rawType = call.type || callTypeRef.current;
+      const answerType =
+        rawType === "video" && !VIDEO_CALL_ENABLED ? "audio" : rawType;
       const perms = await ensureNativeCallPermissions(answerType);
       if (!perms.mic) {
         Toast.show({
@@ -959,7 +969,7 @@ export const CallProvider = ({ children }) => {
 
       bridgeRef.current?.sendMessage("ANSWER_INCOMING_CALL", {
         callId: call.id,
-        callType: call.type || callTypeRef.current,
+        callType: answerType,
         remoteOffer: pendingRemoteOfferRef.current,
       });
 
@@ -1159,7 +1169,7 @@ export const CallProvider = ({ children }) => {
 
   // Android: remind (every start) to allow background use until it is allowed.
   useEffect(() => {
-    if (!isLoggedIn) return undefined;
+    if (!isLoggedIn || !isBetaFeatureEnabled("batteryOptimization")) return undefined;
     const timer = setTimeout(askIgnoreBatteryOptimizations, 4000);
     return () => clearTimeout(timer);
   }, [isLoggedIn]);
@@ -1341,7 +1351,10 @@ export const CallProvider = ({ children }) => {
           }
           reconnectDeadlineRef.current = null;
           callStatusRef.current = "connected";
-          startCallForegroundService("CBH Youth Online", callTypeRef.current === "video");
+          startCallForegroundService(
+            "CBH Youth Online",
+            VIDEO_CALL_ENABLED && callTypeRef.current === "video"
+          );
           setCallStatus("connected");
           startTimer();
         } else if (

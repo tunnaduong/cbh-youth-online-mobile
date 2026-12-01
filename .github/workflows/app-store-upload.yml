@@ -194,6 +194,7 @@ jobs:
           if [ "$committed" -gt "$latest" ]; then latest=$committed; fi
           node scripts/set-build-number.js "$latest"
           node scripts/set-ota-channel.js production
+          node scripts/set-beta-features.js 0
           echo "APP_VERSION=$(node -p 'require("./app.json").expo.version')" >> $GITHUB_ENV
           echo "APP_BUILD_NUMBER=$latest" >> $GITHUB_ENV
 

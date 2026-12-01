@@ -146,6 +146,39 @@ Trước khi publish OTA hoặc tạo native build mới, tự trả lời:
 
 ---
 
+## Beta feature flags (`app/config/betaFeatures.js`)
+
+New or unfinished features that are experimental or too unstable for production
+must be gated behind a `0` / `1` prop in `BETA_FEATURES`
+(`app/config/betaFeatures.js`) instead of deleting code:
+
+- **Values (`0` = hidden for prod, `1` = enabled)**: controlled strictly in JS
+  source code (never exposed as a user-facing toggle), so an OTA update can flip
+  a prop to `1` once the JS implementation is stable without needing a native
+  build.
+- **When adding a new feature**: if a new feature is experimental or unstable,
+  consider adding it behind a `0`/`1` prop in `BETA_FEATURES` until it is
+  proven stable.
+- **Keep at `0` until told**: keep beta props at `0` unless the user explicitly
+  asks to flip a prop to `1` for testing on `dhphuc`.
+- **CI auto-resets to `0` on `main`**: merging into `main` automatically runs
+  `node scripts/set-beta-features.js 0` in GitHub Actions
+  (`build-number.yml`, `ota-update.yml` for `production`, and
+  `app-store-upload.yml`), ensuring production builds and production OTAs always
+  ship with beta props at `0`.
+- **Graduating out of beta**: only when the user confirms a feature is stable
+  enough or ready to ship permanently on `main`, remove that feature's key from
+  `BETA_FEATURES` and remove its `isBetaFeatureEnabled(...)` checks so it
+  becomes a permanent, streamlined feature independent of the beta switch.
+
+| Prop | Giá trị hiện tại | Tính năng |
+|---|---|---|
+| `bubbleChat` | `0` | Android 11+ chat bubbles (Settings + conversation menu + native hook) |
+| `batteryOptimization` | `0` | Android battery-optimization startup prompt & Settings rows |
+| `videoCall` | `0` | WebRTC video calling UI/flows (voice calling stays enabled) |
+
+---
+
 ## Repo rules (details in INFO.md)
 
 - Work on branch `dhphuc`; conventional English commit messages.
