@@ -32,6 +32,8 @@ import {
   setOtaEnabled,
   isStartupCheckEnabled,
   setStartupCheckEnabled,
+  getOtaBackupInfo,
+  rollbackOtaToEmbedded,
 } from "../../../services/ota/otaService";
 import UpdatePromptModal from "../../../components/ota/UpdatePromptModal";
 
@@ -60,6 +62,8 @@ export default function AppUpdatesScreen({ navigation }) {
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [remoteForceOta, setRemoteForceOta] = useState(null);
   const [runningUpdate, setRunningUpdate] = useState(() => getRunningUpdateInfo());
+  const [backupInfo, setBackupInfo] = useState(() => getOtaBackupInfo());
+  const [isRollingBack, setIsRollingBack] = useState(false);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -67,6 +71,7 @@ export default function AppUpdatesScreen({ navigation }) {
       setSelectedChannel(getOtaChannel());
       setOtaEnabledState(isOtaEnabled());
       setStartupCheckEnabledState(isStartupCheckEnabled());
+      setBackupInfo(getOtaBackupInfo());
     }, [])
   );
 
@@ -192,6 +197,44 @@ export default function AppUpdatesScreen({ navigation }) {
     } finally {
       setIsCheckingUpdate(false);
     }
+  };
+
+  const handleRollback = () => {
+    Alert.alert(
+      t("about.rollbackConfirmTitle", "Quay về bản cài gốc?"),
+      t("about.rollbackConfirmMessage", "Ứng dụng sẽ xóa bản cập nhật OTA và khởi động lại với bản cài gốc (Embedded). Bạn có thể cập nhật lại bất cứ lúc nào."),
+      [
+        { text: t("common.cancel", "Hủy"), style: "cancel" },
+        {
+          text: t("about.rollbackButton", "Quay về bản gốc"),
+          style: "destructive",
+          onPress: async () => {
+            setIsRollingBack(true);
+            const result = await rollbackOtaToEmbedded();
+            setIsRollingBack(false);
+            if (result.status === "rolled_back") {
+              Toast.show({
+                type: "success",
+                text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
+                text2: t("about.rollbackSuccess", "Đã quay về bản cài gốc. Ứng dụng đang khởi động lại..."),
+              });
+            } else if (result.status === "already_embedded") {
+              Toast.show({
+                type: "info",
+                text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
+                text2: t("about.rollbackAlreadyEmbedded", "Ứng dụng đang chạy bản cài gốc rồi."),
+              });
+            } else {
+              Toast.show({
+                type: "error",
+                text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
+                text2: result.error || t("about.rollbackError", "Không thể thực hiện rollback. Vui lòng thử lại."),
+              });
+            }
+          },
+        },
+      ]
+    );
   };
 
   const scrollY = React.useRef(new Animated.Value(0)).current;
@@ -532,6 +575,40 @@ export default function AppUpdatesScreen({ navigation }) {
               )}
             </TouchableOpacity>
           </Section>
+
+          {/* Rollback Section — only shown when an OTA update is active */}
+          {runningUpdate.isOtaActive && (
+            <Section icon="refresh-circle" color="#EF4444" title={t("about.rollbackTitle", "Khôi phục bản gốc")} theme={theme}>
+              <View style={styles.updateRow}>
+                <View style={[styles.rowIcon, { backgroundColor: tint("#EF4444", isDarkMode) }]}>
+                  <Ionicons name="cube" size={16} color="#EF4444" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.updateLabel, { color: theme.subText }]}>
+                    {t("about.rollbackDesc", "Nếu bản cập nhật OTA gặp lỗi, bạn có thể quay về bản cài gốc được nhúng sẵn trong ứng dụng.")}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.checkUpdateButton, { backgroundColor: isDarkMode ? "rgba(239,68,68,0.18)" : "#FEF2F2", marginTop: 16 }]}
+                onPress={handleRollback}
+                disabled={isRollingBack}
+                activeOpacity={0.8}
+              >
+                {isRollingBack ? (
+                  <ActivityIndicator size="small" color="#EF4444" />
+                ) : (
+                  <View style={styles.buttonInner}>
+                    <Ionicons name="refresh-circle-outline" size={18} color="#EF4444" style={{ marginRight: 8 }} />
+                    <Text style={[styles.checkUpdateButtonText, { color: "#EF4444" }]}>
+                      {t("about.rollbackButton", "Quay về bản cài gốc")}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </Section>
+          )}
 
           {/* Explanation note */}
           <View style={[styles.noteWrapper, { backgroundColor: tint("#3B82F6", isDarkMode) }]}>

@@ -29,6 +29,12 @@ export const OTA_PROMPT_SKIPPED_ID_KEY = "ota_prompt_skipped_update_id";
 // Update last downloaded + reloaded into. If the app still is not running it after
 // that, the native launcher refused it, and offering it again would loop forever.
 export const OTA_APPLY_ATTEMPT_ID_KEY = "ota_apply_attempt_update_id";
+// Snapshot of running update taken just before applying a new one — used for rollback.
+export const OTA_BACKUP_BUILD_KEY = "ota_backup_build_number";
+export const OTA_BACKUP_UPDATE_ID_KEY = "ota_backup_update_id";
+export const OTA_BACKUP_CHANNEL_KEY = "ota_backup_channel";
+export const OTA_BACKUP_CREATED_AT_KEY = "ota_backup_created_at";
+export const OTA_BACKUP_IS_EMBEDDED_KEY = "ota_backup_is_embedded";
 
 export const OTA_CHANNELS = {
   PRODUCTION: "production",
@@ -838,6 +844,139 @@ export function shouldPromptAtStartup(updateInfo) {
 }
 
 /**
+ * Snapshots the currently running OTA metadata into backup MMKV keys
+ * immediately before applying a new update, so rollback has a restore target.
+ */
+export function backupCurrentOtaState() {
+  try {
+    const runtime = getLiveUpdatesRuntime();
+    storage.set(OTA_BACKUP_IS_EMBEDDED_KEY, runtime.isEmbeddedLaunch);
+    if (runtime.isEmbeddedLaunch) {
+      if (storage.contains(OTA_BACKUP_BUILD_KEY)) storage.delete(OTA_BACKUP_BUILD_KEY);
+      if (storage.contains(OTA_BACKUP_UPDATE_ID_KEY)) storage.delete(OTA_BACKUP_UPDATE_ID_KEY);
+      if (storage.contains(OTA_BACKUP_CREATED_AT_KEY)) storage.delete(OTA_BACKUP_CREATED_AT_KEY);
+      if (storage.contains(OTA_BACKUP_CHANNEL_KEY)) storage.delete(OTA_BACKUP_CHANNEL_KEY);
+      return;
+    }
+    const build = storage.getNumber(OTA_ACTIVE_BUILD_KEY) || 0;
+    const uid = storage.getString(OTA_ACTIVE_UPDATE_ID_KEY) || "";
+    const ch = storage.getString(OTA_ACTIVE_CHANNEL_KEY) || getOtaChannel();
+    const ts = storage.getNumber(OTA_ACTIVE_CREATED_AT_KEY) || 0;
+    if (build > 0) storage.set(OTA_BACKUP_BUILD_KEY, build);
+    if (uid) storage.set(OTA_BACKUP_UPDATE_ID_KEY, uid);
+    if (ch) storage.set(OTA_BACKUP_CHANNEL_KEY, ch);
+    if (ts > 0) storage.set(OTA_BACKUP_CREATED_AT_KEY, ts);
+  } catch (err) {
+    console.warn("[OTA] backupCurrentOtaState error:", err?.message);
+  }
+}
+
+/**
+ * Returns the backup OTA state saved before the last update, or null if none.
+ */
+export function getOtaBackupInfo() {
+  try {
+    const isEmbedded = storage.getBoolean(OTA_BACKUP_IS_EMBEDDED_KEY);
+    if (isEmbedded === undefined) return null;
+    if (isEmbedded) return { isEmbedded: true };
+    const build = storage.getNumber(OTA_BACKUP_BUILD_KEY) || 0;
+    const uid = storage.getString(OTA_BACKUP_UPDATE_ID_KEY) || null;
+    const channel = storage.getString(OTA_BACKUP_CHANNEL_KEY) || null;
+    const ts = storage.getNumber(OTA_BACKUP_CREATED_AT_KEY) || 0;
+    return {
+      isEmbedded: false,
+      buildNumber: build,
+      updateId: uid,
+      channel,
+      createdAt: ts > 0 ? new Date(ts) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Clears the rollback backup info (after a successful rollback or when the user
+ * explicitly dismisses the rollback offer).
+ */
+export function clearOtaBackup() {
+  try {
+    [
+      OTA_BACKUP_IS_EMBEDDED_KEY,
+      OTA_BACKUP_BUILD_KEY,
+      OTA_BACKUP_UPDATE_ID_KEY,
+      OTA_BACKUP_CHANNEL_KEY,
+      OTA_BACKUP_CREATED_AT_KEY,
+    ].forEach((k) => { if (storage.contains(k)) storage.delete(k); });
+  } catch {}
+}
+
+/**
+ * Rolls back the running OTA bundle to the embedded binary by sending the
+ * x-ota-user-rollback: 1 header to the manifest endpoint, which triggers
+ * the server to return a rollBackToEmbedded directive for this request only.
+ *
+ * The override header is cleared before reloading so subsequent cold starts
+ * never pick up the rollback flag.
+ *
+ * @returns {Promise<{ status: 'rolled_back' | 'disabled' | 'dev_mode' | 'already_embedded' | 'error', error?: string }>}
+ */
+export async function rollbackOtaToEmbedded() {
+  if (__DEV__) {
+    console.log("[OTA Rollback] Skipped in __DEV__");
+    return { status: "dev_mode" };
+  }
+
+  const runtime = getLiveUpdatesRuntime();
+  if (runtime.isEmbeddedLaunch) {
+    console.log("[OTA Rollback] Already running embedded bundle. Nothing to roll back.");
+    return { status: "already_embedded" };
+  }
+
+  if (!Updates.isEnabled) {
+    console.log("[OTA Rollback] Updates.isEnabled is false.");
+    return { status: "disabled" };
+  }
+
+  const channel = getOtaChannel();
+
+  try {
+    // Set the rollback header so the server returns rollBackToEmbedded for this request.
+    if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
+      await Updates.setUpdateRequestHeadersOverride({
+        "expo-channel-name": channel,
+        "x-ota-user-rollback": "1",
+      });
+    }
+
+    console.log("[OTA Rollback] Calling fetchUpdateAsync with rollback header...");
+    const result = await Updates.fetchUpdateAsync();
+    console.log("[OTA Rollback] fetchUpdateAsync result:", JSON.stringify({
+      isNew: result?.isNew,
+      isRollBack: result?.isRollBackToEmbedded,
+    }));
+
+    // Clear OTA metadata and the rollback header BEFORE reloading.
+    clearStoredActiveOtaMetadata();
+    if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
+      await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
+    }
+    clearOtaBackup();
+
+    return { status: "rolled_back" };
+  } catch (err) {
+    console.error("[OTA Rollback] Error:", err?.message || err);
+    // Best-effort: remove the rollback header so the app doesn't get stuck.
+    try {
+      if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
+        await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
+      }
+    } catch {}
+    return { status: "error", error: err?.message || "Không thể thực hiện rollback." };
+  }
+}
+
+/**
  * Downloads the update bundle and saves update metadata so it persists across reboots.
  *
  * @param {string} [channelOverride] Optional channel name to check/fetch
@@ -889,6 +1028,10 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
     logNativeUpdatesLogs().catch(() => {});
     return { status: "disabled", error: "Tính năng cập nhật không khả dụng trong bản build này." };
   }
+
+  // Save the current state before overwriting it, so the user can rollback if the
+  // new update turns out to have bugs.
+  backupCurrentOtaState();
 
   try {
     console.log("[OTA] Invoking native Updates.fetchUpdateAsync()...");
