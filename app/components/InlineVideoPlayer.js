@@ -3,7 +3,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { View, TouchableOpacity, StyleSheet } from "react-native";
 import MediaShimmer from "./MediaShimmer";
 import { Ionicons } from "@expo/vector-icons";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { useVideoPlayer, VideoView, AudioSession } from "expo-video";
 import VideoPlayerModal from "./VideoPlayerModal";
 import VideoThumbnail from "./VideoThumbnail";
 
@@ -29,6 +29,15 @@ const ActiveVideoTile = ({ uri, borderRadius, onOpenFullscreen, interactive }) =
     p.muted = true;
     if (uri) p.play();
   });
+
+  // Don't interrupt system audio (e.g. music app) while video is muted.
+  // expo-video takes over AVAudioSession even for muted playback by default;
+  // switching to mixWithOthers prevents it from ducking or stopping background audio.
+  useEffect(() => {
+    AudioSession.setAudioModeAsync({
+      interruptionMode: muted ? "mixWithOthers" : "doNotMix",
+    }).catch(() => {});
+  }, [muted]);
 
   useEffect(() => {
     console.log("[InlineVideoPlayer] player changed", { uri, player });
