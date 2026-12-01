@@ -1,4 +1,4 @@
-import { Platform, ToastAndroid, BackHandler } from "react-native";
+import { Platform, ToastAndroid, AppState, InteractionManager } from "react-native";
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
 import * as Notifications from "expo-notifications";
@@ -1258,46 +1258,111 @@ export async function checkAndFetchUpdate(channelOverride) {
   return { status: "up_to_date", channel: check.channel };
 }
 
+let isReloadInProgress = false;
+
+async function waitUntilForegroundAndSettled() {
+  if (AppState.currentState !== "active") {
+    await new Promise((resolve) => {
+      let resolved = false;
+      let sub = null;
+      const done = () => {
+        if (resolved) return;
+        resolved = true;
+        sub?.remove?.();
+        resolve();
+      };
+      sub = AppState.addEventListener("change", (nextState) => {
+        if (nextState === "active") {
+          done();
+        }
+      });
+      if (AppState.currentState === "active") {
+        done();
+      }
+    });
+  }
+
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    // Cap wait time so continuous animations never block restart indefinitely.
+    const fallback = setTimeout(finish, 300);
+    try {
+      InteractionManager.runAfterInteractions(() => {
+        clearTimeout(fallback);
+        setTimeout(finish, 120);
+      });
+    } catch {
+      clearTimeout(fallback);
+      setTimeout(finish, 150);
+    }
+  });
+}
+
 /**
- * Relaunches the app via Expo Updates to apply the newly downloaded OTA bundle.
- * Updates.reloadAsync() tells the Expo native loader to restart the React runtime
- * using the newly cached JS bundle.
+ * Relaunches the app to apply a newly downloaded OTA bundle (or rollback).
+ *
+ * - On Android binaries with the `:restart` RestartActivity (`hasSafeRestart === true`),
+ *   performs a clean cold process restart so in-process ReactHost teardown never
+ *   crashes Reanimated/Worklets/Skia and Android BAL never blocks relaunch.
+ * - On iOS and older Android binaries, waits until the app is active and animations/modals
+ *   have settled before calling `Updates.reloadAsync()`. Never kills the app with
+ *   legacy AlarmManager or BackHandler.exitApp() (which cannot relaunch the process).
+ *
+ * @returns {Promise<{ reloaded: boolean, method?: string, error?: string }>}
  */
 export async function reloadApp() {
   if (__DEV__) {
     console.log("[OTA] reloadApp skipped in __DEV__");
-    return;
+    return { reloaded: false, method: "dev" };
   }
-  // Last resort on Android: relaunch natively (new build), else just exit so the
-  // next launch loads the new bundle.
-  const relaunchAndroid = () => {
-    if (Platform.OS !== "android") return;
-    try {
-      const Native = require("../../../modules/cbh-call-ui").default;
-      if (typeof Native?.restartApp === "function") {
-        Native.restartApp();
-        return;
+  if (isReloadInProgress) {
+    console.log("[OTA] reloadApp already in progress. Skipping duplicate call.");
+    return { reloaded: true, method: "in_progress" };
+  }
+  isReloadInProgress = true;
+
+  try {
+    await waitUntilForegroundAndSettled();
+
+    if (Platform.OS === "android") {
+      try {
+        const Native = require("../../../modules/cbh-call-ui").default;
+        if (Native?.hasSafeRestart === true && typeof Native?.restartApp === "function") {
+          console.log("[OTA] Relaunching Android app via RestartActivity...");
+          const started = Native.restartApp();
+          if (started) {
+            return { reloaded: true, method: "native_restart" };
+          }
+          console.warn("[OTA] Native.restartApp() returned false; falling back to Updates.reloadAsync().");
+        }
+      } catch (nativeErr) {
+        console.warn("[OTA] Native restart unavailable:", nativeErr?.message || nativeErr);
       }
-    } catch {}
-    try {
-      BackHandler.exitApp();
-    } catch {}
-  };
-  if (!Updates.isEnabled) {
-    relaunchAndroid();
-    return;
-  }
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      console.log(`[OTA] Calling Updates.reloadAsync() (attempt ${attempt})...`);
-      await Updates.reloadAsync();
-      return;
-    } catch (err) {
-      console.error("[OTA] reloadApp error:", err?.message || err);
-      await new Promise((r) => setTimeout(r, 400));
     }
+
+    if (!Updates.isEnabled) {
+      console.warn("[OTA] Updates.isEnabled is false; cannot reload automatically.");
+      return { reloaded: false, method: "disabled" };
+    }
+
+    console.log("[OTA] Calling Updates.reloadAsync()...");
+    await Updates.reloadAsync();
+    return { reloaded: true, method: "expo_updates" };
+  } catch (err) {
+    console.error("[OTA] reloadApp error:", err?.message || err);
+    return {
+      reloaded: false,
+      method: "expo_updates",
+      error: err?.message || "Không thể tự khởi động lại ứng dụng.",
+    };
+  } finally {
+    isReloadInProgress = false;
   }
-  relaunchAndroid();
 }
 
 let isForcedUpdateInProgress = false;
@@ -1458,8 +1523,16 @@ export async function checkAndExecuteForcedOtaUpdate(otaDirective) {
         }
 
         console.log("[OTA Force] Update downloaded successfully. Triggering app reload in 1500ms...");
-        setTimeout(() => {
-          reloadApp();
+        setTimeout(async () => {
+          const reloadRes = await reloadApp();
+          if (!reloadRes?.reloaded && Platform.OS === "android") {
+            const manualMsg = i18n?.t
+              ? i18n.t("ota.updateCompleteMessage", "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.")
+              : "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.";
+            try {
+              ToastAndroid.showWithGravity(manualMsg, ToastAndroid.LONG, ToastAndroid.BOTTOM);
+            } catch {}
+          }
         }, 1500);
 
         return { enforced: true, updated: true };

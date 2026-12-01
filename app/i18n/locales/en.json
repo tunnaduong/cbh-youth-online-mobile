@@ -816,7 +816,8 @@
     "updateNow": "Update Now",
     "downloadProgress": "Downloading: {{percent}}%",
     "updateCompleteTitle": "Update Complete!",
-    "updateCompleteMessage": "Update complete! Restart app to continue."
+    "updateCompleteMessage": "Update complete! Restart app to continue.",
+    "restartNow": "Restart Now"
   },
   "chatConversation": {
     "openInBubbleFailed": "Could not open the bubble.",

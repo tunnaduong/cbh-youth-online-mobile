@@ -24,7 +24,21 @@ const tr = (key, fallback) => {
   }
 };
 
+const trySafeNativeRestart = () => {
+  try {
+    const RN = require("react-native");
+    if (RN.Platform.OS !== "android") return false;
+    const { requireOptionalNativeModule } = require("expo-modules-core");
+    const native = requireOptionalNativeModule("CbhCallUi");
+    if (native?.hasSafeRestart === true && typeof native?.restartApp === "function") {
+      return native.restartApp() === true;
+    }
+  } catch {}
+  return false;
+};
+
 const reload = async () => {
+  if (trySafeNativeRestart()) return;
   try {
     await require("expo-updates").reloadAsync();
   } catch {
@@ -107,7 +121,10 @@ function useRecoveryUpdate() {
       await Updates.fetchUpdateAsync();
       setStatus("applying");
       await writeAttempt(targetId);
-      await Updates.reloadAsync();
+      await new Promise((r) => setTimeout(r, 200));
+      if (!trySafeNativeRestart()) {
+        await Updates.reloadAsync();
+      }
     } catch {
       setStatus("failed");
     } finally {

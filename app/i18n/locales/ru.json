@@ -827,7 +827,8 @@
     "updateNow": "Обновить сейчас",
     "downloadProgress": "Загрузка: {{percent}}%",
     "updateCompleteTitle": "Обновление завершено!",
-    "updateCompleteMessage": "Обновление завершено! Пожалуйста, перезапустите приложение, чтобы продолжить."
+    "updateCompleteMessage": "Обновление завершено! Пожалуйста, перезапустите приложение, чтобы продолжить.",
+    "restartNow": "Перезапустить сейчас"
   },
   "chatConversation": {
     "openInBubbleFailed": "Не удалось открыть пузырь.",

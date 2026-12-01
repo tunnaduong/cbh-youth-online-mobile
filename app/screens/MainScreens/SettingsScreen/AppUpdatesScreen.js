@@ -221,8 +221,14 @@ export default function AppUpdatesScreen({ navigation }) {
                 text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
                 text2: t("about.rollbackSuccess", "Đã quay về bản cài gốc. Ứng dụng đang khởi động lại..."),
               });
-              setTimeout(() => {
-                reloadApp();
+              setTimeout(async () => {
+                const reloadRes = await reloadApp();
+                if (!reloadRes?.reloaded) {
+                  Alert.alert(
+                    t("about.updatesTitle", "Cập nhật ứng dụng"),
+                    t("ota.updateCompleteMessage", "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.")
+                  );
+                }
               }, 800);
             } else if (result.status === "already_embedded") {
               Toast.show({

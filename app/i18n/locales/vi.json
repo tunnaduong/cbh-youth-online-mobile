@@ -804,7 +804,8 @@
     "updateNow": "Cập nhật ngay",
     "downloadProgress": "Đang tải: {{percent}}%",
     "updateCompleteTitle": "Cập nhật hoàn tất!",
-    "updateCompleteMessage": "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục."
+    "updateCompleteMessage": "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.",
+    "restartNow": "Khởi động lại ngay"
   },
   "chatConversation": {
     "openInBubbleFailed": "Không thể mở bong bóng.",
