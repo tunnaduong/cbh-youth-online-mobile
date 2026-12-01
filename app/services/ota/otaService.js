@@ -36,11 +36,23 @@ export const OTA_BACKUP_UPDATE_ID_KEY = "ota_backup_update_id";
 export const OTA_BACKUP_CHANNEL_KEY = "ota_backup_channel";
 export const OTA_BACKUP_CREATED_AT_KEY = "ota_backup_created_at";
 export const OTA_BACKUP_IS_EMBEDDED_KEY = "ota_backup_is_embedded";
+// Set when the user explicitly rolls back to embedded; cleared once an OTA update is running.
+export const OTA_USER_ROLLED_BACK_KEY = "ota_user_rolled_back";
+// Keeps `-reupdate` on expo-channel-name so DatabaseLauncher's requestHeaders check still matches.
+export const OTA_FORCE_REUPDATE_CHANNEL_KEY = "ota_force_reupdate_channel";
 
 export const OTA_CHANNELS = {
   PRODUCTION: "production",
   PREVIEW: "preview",
 };
+
+function isUserRolledBack() {
+  try {
+    return storage.getBoolean(OTA_USER_ROLLED_BACK_KEY) === true;
+  } catch {
+    return false;
+  }
+}
 
 function normalizeUpdateId(id) {
   return typeof id === "string" && id.trim() ? id.trim().toLowerCase() : "";
@@ -249,6 +261,10 @@ export function syncNativeAndOtaBuild() {
       return;
     }
 
+    if (storage.contains(OTA_USER_ROLLED_BACK_KEY)) {
+      storage.delete(OTA_USER_ROLLED_BACK_KEY);
+    }
+
     if (runtime.manifestBuildNumber > 0) {
       storage.set(OTA_ACTIVE_BUILD_KEY, runtime.manifestBuildNumber);
       if (runtime.updateId) {
@@ -361,10 +377,16 @@ export function applyChannelOverride(channel = getOtaChannel()) {
     console.log(`[OTA] applyChannelOverride: Skipped (OTA disabled by user)`);
     return;
   }
+  let headerChannel = channel;
+  try {
+    if (storage.getBoolean(OTA_FORCE_REUPDATE_CHANNEL_KEY) === true && !channel.endsWith("-reupdate")) {
+      headerChannel = `${channel}-reupdate`;
+    }
+  } catch {}
   try {
     if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
       const res = Updates.setUpdateRequestHeadersOverride({
-        "expo-channel-name": channel,
+        "expo-channel-name": headerChannel,
       });
       if (res && typeof res.catch === "function") {
         res.catch((err) => {
@@ -403,6 +425,9 @@ export function setOtaChannel(channel) {
   const target = channel === OTA_CHANNELS.PREVIEW ? OTA_CHANNELS.PREVIEW : OTA_CHANNELS.PRODUCTION;
   try {
     storage.set(OTA_STORAGE_KEY, target);
+    if (storage.contains(OTA_FORCE_REUPDATE_CHANNEL_KEY)) {
+      storage.delete(OTA_FORCE_REUPDATE_CHANNEL_KEY);
+    }
   } catch (err) {
     console.warn("[OTA] Could not save OTA channel to storage:", err?.message);
   }
@@ -513,10 +538,14 @@ export async function checkUpdateAvailable(channelOverride, force = false) {
   const currentActiveBuild = getRunningOtaBuildNumber();
   const runtime = getLiveUpdatesRuntime();
   const liveUpdateId = runtime.updateId || "";
-  const activeTime = runtime.createdAt
-    ? runtime.createdAt.getTime()
-    : !runtime.isEmbeddedLaunch
-    ? storage.getNumber(OTA_ACTIVE_CREATED_AT_KEY) || 0
+  // On embedded launches, ignore runtime.createdAt for timestamp gating: a previous
+  // rollBackToEmbedded sets embeddedUpdate.commitTime to the rollback time, which would
+  // otherwise block any earlier-published OTA. Newer native builds are already protected
+  // by upstreamBuildNumber < currentNativeBuild and isSameOrOlderCommit().
+  const activeTime = !runtime.isEmbeddedLaunch
+    ? runtime.createdAt
+      ? runtime.createdAt.getTime()
+      : storage.getNumber(OTA_ACTIVE_CREATED_AT_KEY) || 0
     : 0;
 
   console.log(
@@ -552,6 +581,12 @@ export async function checkUpdateAvailable(channelOverride, force = false) {
       );
 
       if (!checkResult?.isAvailable) {
+        if (runtime.isEmbeddedLaunch && force) {
+          console.log(
+            "[OTA] Native checkResult.isAvailable is false on embedded launch (manual check). Falling back to direct HTTP check..."
+          );
+          throw new Error("FORCE_EMBEDDED_HTTP_FALLBACK");
+        }
         console.log("[OTA] Native checkResult.isAvailable is false. Client is up to date.");
         return { status: "up_to_date", isAvailable: false, channel, buildNumber: currentActiveBuild };
       }
@@ -647,7 +682,9 @@ export async function checkUpdateAvailable(channelOverride, force = false) {
         },
       };
     } catch (nativeErr) {
-      console.warn("[OTA] Native checkForUpdateAsync error, falling back to direct HTTP check:", nativeErr?.message || nativeErr);
+      if (nativeErr?.message !== "FORCE_EMBEDDED_HTTP_FALLBACK") {
+        console.warn("[OTA] Native checkForUpdateAsync error, falling back to direct HTTP check:", nativeErr?.message || nativeErr);
+      }
     }
   }
 
@@ -984,8 +1021,15 @@ export async function rollbackOtaToEmbedded() {
     // Clear OTA metadata only after native expo-updates confirms the rollback directive.
     clearStoredActiveOtaMetadata();
     try {
+      storage.set(OTA_USER_ROLLED_BACK_KEY, true);
+      if (storage.contains(OTA_FORCE_REUPDATE_CHANNEL_KEY)) {
+        storage.delete(OTA_FORCE_REUPDATE_CHANNEL_KEY);
+      }
       if (storage.contains(OTA_APPLY_ATTEMPT_ID_KEY)) {
         storage.delete(OTA_APPLY_ATTEMPT_ID_KEY);
+      }
+      if (storage.contains(OTA_PROMPT_SKIPPED_ID_KEY)) {
+        storage.delete(OTA_PROMPT_SKIPPED_ID_KEY);
       }
     } catch {}
     clearOtaBackup();
@@ -997,7 +1041,7 @@ export async function rollbackOtaToEmbedded() {
   } finally {
     // Always restore the active channel header override before returning or reloading.
     try {
-      await Updates.setUpdateRequestHeadersOverride({ "expo-channel-name": channel });
+      applyChannelOverride(channel);
     } catch {}
   }
 }
@@ -1059,6 +1103,20 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
   // new update turns out to have bugs.
   backupCurrentOtaState();
 
+  const needsReupdateChannel =
+    runtime.isEmbeddedLaunch &&
+    (isUserRolledBack() ||
+      (runtime.createdAt &&
+        targetUpdateInfo?.createdAt &&
+        runtime.createdAt.getTime() >= targetUpdateInfo.createdAt.getTime()));
+  if (needsReupdateChannel) {
+    console.log(`[OTA] Re-updating from embedded after rollback: using "${channel}-reupdate" header.`);
+    try {
+      storage.set(OTA_FORCE_REUPDATE_CHANNEL_KEY, true);
+    } catch {}
+    applyChannelOverride(channel);
+  }
+
   try {
     console.log("[OTA] Invoking native Updates.fetchUpdateAsync()...");
     const fetchResult = await Updates.fetchUpdateAsync();
@@ -1110,6 +1168,9 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
     }
     if (targetId) {
       storage.set(OTA_APPLY_ATTEMPT_ID_KEY, targetId);
+    }
+    if (storage.contains(OTA_USER_ROLLED_BACK_KEY)) {
+      storage.delete(OTA_USER_ROLLED_BACK_KEY);
     }
     storage.set(OTA_ACTIVE_CHANNEL_KEY, channelToSave);
 
