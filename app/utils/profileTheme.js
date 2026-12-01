@@ -95,6 +95,15 @@ export function normalizeTheme(theme) {
   };
 }
 
+/**
+ * The user is an admin: the API sends `is_admin: true` inside the author's
+ * `profile_theme` (shown as a [QTV] badge after the name). Read from the raw
+ * theme, not through normalizeTheme - the flag is never saved with a theme.
+ */
+export function isAdminTheme(theme) {
+  return !!theme && typeof theme === "object" && theme.is_admin === true;
+}
+
 /** Trộn một màu hex với đen/trắng: ratio > 0 làm sáng, < 0 làm tối. */
 export function shade(hex, ratio) {
   const target = ratio > 0 ? 255 : 0;

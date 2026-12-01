@@ -1118,6 +1118,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                   name={userData?.profile?.profile_name}
                   theme={profileTheme}
                   tier={userData?.member_tier}
+                  admin={(userData?.role || userData?.profile?.role) === "admin"}
                   variant="full"
                   verified={!!userData?.profile?.verified}
                   verifiedSize={23}

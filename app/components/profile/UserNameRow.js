@@ -39,6 +39,8 @@ const UserNameRow = React.memo(({
   showIcon = true,
   // The member's tier (id or { id }) when it is not inside `theme`.
   tier,
+  // true/false overrides the theme's `is_admin` flag ([QTV] badge).
+  admin,
   style,
   containerStyle,
   children,
@@ -59,7 +61,7 @@ const UserNameRow = React.memo(({
       >
         {name ?? ""}
       </StyledName>
-      {showIcon && <NameIcon theme={theme} tier={tier} size={fontSize} />}
+      {showIcon && <NameIcon theme={theme} tier={tier} admin={admin} size={fontSize} />}
       {verified && (
         <Verified width={tick} height={tick} color={verifiedColor} style={styles.tick} />
       )}
