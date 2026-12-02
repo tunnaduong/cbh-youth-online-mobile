@@ -2,6 +2,7 @@ import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSocketId } from "../echo/echo";
 import { getClientHeaders } from "../../utils/deviceInfo";
+import { ensureClientId, getMobileTelemetryHeaders } from "../../utils/clientTelemetry";
 
 // Online-status should not be hammered on every API response.
 // Throttle to at most once every 60 seconds.
@@ -30,8 +31,9 @@ axiosInstance.interceptors.request.use(
         config.headers.Authorization = `Bearer ${token}`;
       }
 
-      // Tells the API which device this is, for the "logged-in devices" list
-      Object.assign(config.headers, getClientHeaders());
+      // Tells the API which device this is, for the "logged-in devices" list & telemetry
+      await ensureClientId().catch(() => {});
+      Object.assign(config.headers, getClientHeaders(), getMobileTelemetryHeaders());
 
       // Lets broadcast()->toOthers() on the backend exclude this device's own socket
       const socketId = getSocketId();

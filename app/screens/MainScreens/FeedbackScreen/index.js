@@ -29,6 +29,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
 import { submitFeedback, uploadFile } from "../../../services/api/Api";
 import { getRunningUpdateInfo } from "../../../services/ota/otaService";
+import { collectMobileTelemetry } from "../../../utils/clientTelemetry";
 
 const API_HOST = "https://api.chuyenbienhoa.com";
 const MAX_IMAGES = 4;
@@ -96,6 +97,7 @@ export default function FeedbackScreen({ navigation, route }) {
   // and can be removed the same way.
   const shakeScreenshot = route?.params?.source === "shake" ? route?.params?.screenshotUri : null;
   const screenName = route?.params?.screenName || null;
+  const openedAtRef = useRef(Date.now());
 
   const [type, setType] = useState(route?.params?.type || "bug");
   const [content, setContent] = useState("");
@@ -169,6 +171,10 @@ export default function FeedbackScreen({ navigation, route }) {
       setUploadingIndex(-1);
 
       const otaVersion = getOtaVersionString();
+      const { deviceInfo: telemetryDeviceInfo, clientMeta } = await collectMobileTelemetry({
+        screenName: screenName || "FeedbackScreen",
+        openedAt: openedAtRef.current,
+      });
       await submitFeedback({
         type,
         content: content.trim(),
@@ -177,7 +183,8 @@ export default function FeedbackScreen({ navigation, route }) {
         platform: Platform.OS === "ios" ? "ios" : "android",
         app_version: Application.nativeApplicationVersion || undefined,
         ota_version: otaVersion,
-        device_info: deviceInfo(otaVersion),
+        device_info: (telemetryDeviceInfo || deviceInfo(otaVersion)).slice(0, 255),
+        client_meta: clientMeta || undefined,
         // Admin sees this as "where it happened": app://<screen>?via=<source>
         page_url: pageUrl(route?.params?.source, screenName),
       });
