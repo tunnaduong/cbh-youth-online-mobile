@@ -1111,16 +1111,17 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                   </View>
                 ) : null}
               </TouchableOpacity>
-              <View style={{ paddingBottom: 16, flex: 1 }}>
-                {/* A long name wraps onto the next line and the name
-                    icon, badge and tick flow along after it. */}
+              <View style={{ paddingTop: 46, alignSelf: "flex-start", flex: 1 }}>
+                {/* Up to two lines, badges inline after the last word; a
+                    longer name ends in "…". Starts below the cover, so a
+                    second line pushes the username down, not up. */}
                 <UserNameRow
                   name={userData?.profile?.profile_name}
                   theme={profileTheme}
                   tier={userData?.member_tier}
                   role={userData?.role || userData?.profile?.role || null}
                   variant="full"
-                  wrap
+                  maxLines={2}
                   verified={!!userData?.profile?.verified}
                   verifiedSize={23}
                   verifiedColor={theme.primary}
