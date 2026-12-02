@@ -931,6 +931,12 @@ export const markAllNotificationsAsRead = () => {
   return Api.postRequest("/v1.0/notifications/read-all");
 };
 
+// Opening the notifications tab: clears the bell badge (`unseen_count`)
+// without marking anything read.
+export const markNotificationsSeen = () => {
+  return Api.postRequest("/v1.0/notifications/seen");
+};
+
 export const deleteNotification = (id) => {
   return Api.deleteRequest(`/v1.0/notifications/${id}`);
 };

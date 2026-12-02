@@ -14,13 +14,17 @@ import { StyleSheet, Text, View } from "react-native";
  * Props:
  *   kind - "admin" | "teacher"
  *   size - the font size of the name it follows (default 14)
+ *   boxed - a <View> pill instead of a <Text> (see below)
+ *   tone - "solid" (white on red/blue, default) or "soft" (tinted pill with
+ *          coloured text, for dense lists such as the notifications screen
+ *          where a solid block shouts over the sentence). Boxed only.
  */
 const BADGES = {
-  admin: { text: "QTV", label: "Quản trị viên", color: "#ef4444" },
-  teacher: { text: "GV", label: "Giáo viên", color: "#3b82f6" },
+  admin: { text: "QTV", label: "Quản trị viên", color: "#ef4444", soft: "rgba(239,68,68,0.14)", softBorder: "rgba(239,68,68,0.35)" },
+  teacher: { text: "GV", label: "Giáo viên", color: "#3b82f6", soft: "rgba(59,130,246,0.14)", softBorder: "rgba(59,130,246,0.35)" },
 };
 
-const StaffBadge = ({ kind, size = 14, style, boxed = false }) => {
+const StaffBadge = ({ kind, size = 14, style, boxed = false, tone = "solid" }) => {
   const badge = BADGES[kind];
   if (!badge) return null;
 
@@ -28,6 +32,37 @@ const StaffBadge = ({ kind, size = 14, style, boxed = false }) => {
 
   // `boxed`: a small rounded pill (a <View>), for a badge placed inline in
   // a <Text> where a nested <Text> would lose its padding and radius.
+  if (boxed && tone === "soft") {
+    // Inline in a <Text> a View sits on the baseline; nudge it down so its
+    // middle lines up with the middle of the lowercase letters around it.
+    const softFont = Math.max(9, Math.round(size * 0.66));
+    const lineHeight = Math.round(softFont * 1.25);
+    return (
+      <View
+        accessibilityLabel={badge.label}
+        style={[
+          styles.softPill,
+          {
+            backgroundColor: badge.soft,
+            borderColor: badge.softBorder,
+            marginLeft: Math.max(3, Math.round(size * 0.22)),
+            paddingHorizontal: Math.max(4, Math.round(softFont * 0.5)),
+            borderRadius: Math.round((lineHeight + 2) / 2),
+            transform: [{ translateY: Math.round(size * 0.2) }],
+          },
+          style,
+        ]}
+      >
+        <Text
+          allowFontScaling={false}
+          style={[styles.softText, { color: badge.color, fontSize: softFont, lineHeight }]}
+        >
+          {badge.text}
+        </Text>
+      </View>
+    );
+  }
+
   if (boxed) {
     return (
       <View
@@ -74,6 +109,8 @@ const StaffBadge = ({ kind, size = 14, style, boxed = false }) => {
 
 const styles = StyleSheet.create({
   pill: { paddingVertical: 1 },
+  softPill: { paddingVertical: 1, borderWidth: StyleSheet.hairlineWidth },
+  softText: { fontWeight: "700", letterSpacing: 0.5, fontStyle: "normal" },
   pillText: { color: "#fff", fontWeight: "800", letterSpacing: 0.4, fontStyle: "normal" },
   badge: {
     flexShrink: 0,
