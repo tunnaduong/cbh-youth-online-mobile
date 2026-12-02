@@ -213,6 +213,16 @@ jobs:
           makeLatest: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Upload AAB to Google Play (Internal)
+        if: secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.fatties.youth
+          releaseFiles: dist/app-release.aab
+          track: internal
+          status: completed
+
       - name: Write job summary
         id: summary
         run: |
