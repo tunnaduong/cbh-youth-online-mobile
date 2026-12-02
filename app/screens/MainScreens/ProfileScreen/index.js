@@ -1133,7 +1133,11 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                   name={userData?.profile?.profile_name}
                   theme={profileTheme}
                   tier={userData?.member_tier}
-                  role={userData?.role || userData?.profile?.role || null}
+                  role={
+                    userData?.is_ai || userData?.profile?.is_ai
+                      ? "ai"
+                      : userData?.role || userData?.profile?.role || null
+                  }
                   variant="full"
                   maxLines={2}
                   verified={!!userData?.profile?.verified}
