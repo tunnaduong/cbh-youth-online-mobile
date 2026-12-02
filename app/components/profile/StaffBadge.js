@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 
 /**
  * The role badge that follows a name everywhere a name is shown:
- *   [QTV] (quản trị viên, red) and [GV] (giáo viên, blue).
+ *   [QTV] (quản trị viên, red), [GV] (giáo viên, blue) and [AI] (the Yoyo
+ *   AI account, violet).
  * The API sends `is_admin` / `is_teacher` inside the author's
  * `profile_theme` (see `getStaffBadge`); the profile screen uses `role`.
  * Never green, so it can't be mistaken for the verified tick.
@@ -12,7 +13,7 @@ import { StyleSheet, Text, View } from "react-native";
  * and radius are ignored, the fill still shows).
  *
  * Props:
- *   kind - "admin" | "teacher"
+ *   kind - "admin" | "teacher" | "ai"
  *   size - the font size of the name it follows (default 14)
  *   boxed - a <View> pill instead of a <Text> (see below)
  *   tone - "solid" (white on red/blue, default) or "soft" (tinted pill with
@@ -22,6 +23,7 @@ import { StyleSheet, Text, View } from "react-native";
 const BADGES = {
   admin: { text: "QTV", label: "Quản trị viên", color: "#ef4444", soft: "rgba(239,68,68,0.14)", softBorder: "rgba(239,68,68,0.35)" },
   teacher: { text: "GV", label: "Giáo viên", color: "#3b82f6", soft: "rgba(59,130,246,0.14)", softBorder: "rgba(59,130,246,0.35)" },
+  ai: { text: "AI", label: "Trợ lý AI", color: "#8b5cf6", soft: "rgba(139,92,246,0.14)", softBorder: "rgba(139,92,246,0.35)" },
 };
 
 const StaffBadge = ({ kind, size = 14, style, boxed = false, tone = "solid" }) => {

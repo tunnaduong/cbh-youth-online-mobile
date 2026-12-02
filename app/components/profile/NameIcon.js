@@ -30,7 +30,9 @@ const NameIcon = ({ theme, tier, role, size = 14, style, boxedBadge = false, bad
   const glyph = getNameIcon(theme);
   // Admins get a [QTV] and teachers a [GV] badge after the icon. `role`
   // (the profile's) wins over the theme's flags when it is passed.
-  const staff = role !== undefined ? staffBadgeForRole(role) : getStaffBadge(theme);
+  // [AI] (Yoyo AI) always wins: the AI account's role is "user".
+  const themeBadge = getStaffBadge(theme);
+  const staff = themeBadge === "ai" ? "ai" : role !== undefined ? staffBadgeForRole(role) : themeBadge;
   const badge = staff ? <StaffBadge kind={staff} size={size} boxed={boxedBadge} tone={badgeTone} /> : null;
 
   // No glyph: the icon of a member tier - the one a Pro member picked, or

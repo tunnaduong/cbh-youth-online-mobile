@@ -103,6 +103,7 @@ export function normalizeTheme(theme) {
  */
 export function getStaffBadge(theme) {
   if (!theme || typeof theme !== "object") return null;
+  if (theme.is_ai === true) return "ai";
   if (theme.is_admin === true) return "admin";
   if (theme.is_teacher === true) return "teacher";
   return null;
