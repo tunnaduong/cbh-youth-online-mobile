@@ -1305,7 +1305,9 @@
     "errorUpdate": "Could not update profile",
     "nameFancyHint": "Emoji and special characters in your name unlock at {{points}} points.",
     "nameFancyLocked": "Names can only use letters, digits and spaces. Emoji and special characters need {{points}} points.",
-    "birthdayFormat": "{{month}}/{{day}}/{{year}}"
+    "birthdayFormat": "{{month}}/{{day}}/{{year}}",
+    "grade": "Grade",
+    "major": "Specialization"
   },
   "firstLaunchSettings": {
     "title": "Customize your experience",

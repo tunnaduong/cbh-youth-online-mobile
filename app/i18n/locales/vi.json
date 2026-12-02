@@ -1292,7 +1292,9 @@
     "errorUpdate": "Không thể cập nhật thông tin",
     "nameFancyHint": "Biểu tượng cảm xúc và ký tự đặc biệt trong tên mở khóa ở {{points}} điểm.",
     "nameFancyLocked": "Tên chỉ được dùng chữ cái, chữ số và dấu cách. Biểu tượng cảm xúc và ký tự đặc biệt cần đạt {{points}} điểm.",
-    "birthdayFormat": "{{day}} Tháng {{month}} {{year}}"
+    "birthdayFormat": "{{day}} Tháng {{month}} {{year}}",
+    "grade": "Khối",
+    "major": "Chuyên"
   },
   "firstLaunchSettings": {
     "title": "Tuỳ chỉnh trải nghiệm",

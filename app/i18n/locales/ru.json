@@ -1318,7 +1318,9 @@
     "errorUpdate": "Не удалось обновить профиль",
     "nameFancyHint": "Эмодзи и специальные символы в имени открываются на {{points}} очках.",
     "nameFancyLocked": "В имени допустимы только буквы, цифры и пробелы. Для эмодзи и специальных символов нужно {{points}} очков.",
-    "birthdayFormat": "{{day}}.{{month}}.{{year}}"
+    "birthdayFormat": "{{day}}.{{month}}.{{year}}",
+    "grade": "Класс",
+    "major": "Профиль"
   },
   "firstLaunchSettings": {
     "title": "Настройте свой опыт",
