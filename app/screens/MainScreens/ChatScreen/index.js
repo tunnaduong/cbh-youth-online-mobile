@@ -9,6 +9,8 @@ import {
   TextInput,
   RefreshControl,
   Platform,
+  Alert,
+  ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,7 +19,17 @@ import {
   getConversations,
   getOnlineStatus,
   isRequestCanceled,
+  updateConversationSettings,
+  deleteConversationForMe,
+  leaveGroupConversation,
+  blockUser as blockUserApi,
 } from "../../../services/api/Api";
+import * as Haptics from "expo-haptics";
+import { useBottomSheet } from "../../../contexts/BottomSheetContext";
+import { useSheetTokens } from "../../../components/SheetShell";
+import { apiErrorMessage } from "../../../utils/apiMessage";
+import SwipeableConversationRow from "./SwipeableConversationRow";
+import ConversationActionsSheet from "./ConversationActionsSheet";
 import Toast from "react-native-toast-message";
 import { storage } from "../../../global/storage";
 import { useFocusEffect } from "@react-navigation/native";
@@ -60,7 +72,9 @@ const persistedChatViewState = {
 
 export default function ChatScreen({ navigation, scrollTriggerRef }) {
   const { theme, isDarkMode } = useTheme();
-  const { blockedUsers, username } = useContext(AuthContext);
+  const { blockedUsers, username, blockUser: blockUserInContext } = useContext(AuthContext);
+  const { showBottomSheet, hideBottomSheet } = useBottomSheet();
+  const sheetTokens = useSheetTokens();
   const conversationsCacheKey = `conversations_${username}`;
 
   const [conversations, setConversations] = useState(() => {
@@ -79,7 +93,7 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState(
     () => persistedChatViewState.activeFilter || "all"
-  ); // 'all' | 'unread' | 'group'
+  ); // 'all' | 'unread' | 'group' | 'archived'
   const [showFilterPills, setShowFilterPills] = useState(false);
   const { t } = useTranslation();
 
@@ -323,8 +337,417 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
     };
   }, [conversationIdsKey, onMessageSent, onMessageRead, onMessageDeleted, onMessageRecalled, onMessageEdited]);
 
+  // ---- Swipe / long-press actions (Messenger style) ------------------------
+
+  // Only one row is swiped open at a time; opening another (or scrolling)
+  // closes it.
+  const openRowCloseRef = useRef(null);
+  const handleRowWillOpen = useCallback((close) => {
+    if (openRowCloseRef.current && openRowCloseRef.current !== close) {
+      openRowCloseRef.current();
+    }
+    openRowCloseRef.current = close;
+  }, []);
+  const handleRowClosed = useCallback(() => {}, []);
+  const closeOpenRow = useCallback(() => {
+    const close = openRowCloseRef.current;
+    openRowCloseRef.current = null;
+    close?.();
+  }, []);
+
+  // Optimistic local change, mirrored into the MMKV cache.
+  const updateLocalConversations = useCallback(
+    (updater) => {
+      setConversations((prev) => {
+        const next = updater(prev);
+        try {
+          storage.set(conversationsCacheKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [conversationsCacheKey]
+  );
+
+  const sortPinnedFirst = (list) => {
+    const pinned = list
+      .filter((c) => c.is_pinned)
+      .sort((a, b) => String(b.pinned_at || "").localeCompare(String(a.pinned_at || "")));
+    return [...pinned, ...list.filter((c) => !c.is_pinned)];
+  };
+
+  const patchConversation = useCallback(
+    (id, patch) => {
+      updateLocalConversations((prev) =>
+        sortPinnedFirst(prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+      );
+    },
+    [updateLocalConversations]
+  );
+
+  const showActionError = useCallback(
+    (error) => {
+      const code = error?.response?.data?.code;
+      Toast.show({
+        type: "error",
+        text1: t("common.error"),
+        text2: code === "pin_limit" ? t("chatActions.pinLimit") : apiErrorMessage(error, t("chatActions.failed")),
+      });
+    },
+    [t]
+  );
+
+  // Applies `patch` locally, sends `params`, rolls back on failure.
+  const runSettingsAction = useCallback(
+    async (item, patch, params, successKey) => {
+      const before = conversations.find((c) => c.id === item.id);
+      patchConversation(item.id, patch);
+      try {
+        await updateConversationSettings(item.id, params);
+        if (successKey) {
+          Toast.show({ type: "success", text1: t(successKey) });
+        }
+        refreshChatCount();
+      } catch (error) {
+        if (before) patchConversation(item.id, before);
+        showActionError(error);
+      }
+    },
+    [conversations, patchConversation, refreshChatCount, showActionError, t]
+  );
+
+  const togglePin = useCallback(
+    (item) => {
+      const pin = !item.is_pinned;
+      runSettingsAction(
+        item,
+        pin
+          ? { is_pinned: true, pinned_at: new Date().toISOString(), is_archived: false }
+          : { is_pinned: false, pinned_at: null },
+        { pinned: pin },
+        pin ? "chatActions.pinned" : "chatActions.unpinned"
+      );
+    },
+    [runSettingsAction]
+  );
+
+  const toggleArchive = useCallback(
+    (item) => {
+      const archive = !item.is_archived;
+      runSettingsAction(
+        item,
+        archive
+          ? { is_archived: true, is_pinned: false, pinned_at: null }
+          : { is_archived: false },
+        { archived: archive },
+        archive ? "chatActions.archived" : "chatActions.unarchived"
+      );
+    },
+    [runSettingsAction]
+  );
+
+  const toggleUnread = useCallback(
+    (item) => {
+      const markUnread = !((item.unread_count || 0) > 0);
+      runSettingsAction(
+        item,
+        markUnread
+          ? { is_marked_unread: true, unread_count: Math.max(1, item.unread_count || 0) }
+          : { is_marked_unread: false, unread_count: 0 },
+        { unread: markUnread },
+        null
+      );
+    },
+    [runSettingsAction]
+  );
+
+  const setMuted = useCallback(
+    (item, minutes) => {
+      runSettingsAction(
+        item,
+        {
+          is_muted: true,
+          is_muted_forever: !minutes,
+          muted_until: minutes ? dayjs().add(minutes, "minute").toISOString() : null,
+        },
+        { muted: true, mute_minutes: minutes || null },
+        "chatActions.muted"
+      );
+    },
+    [runSettingsAction]
+  );
+
+  const unmute = useCallback(
+    (item) => {
+      runSettingsAction(
+        item,
+        { is_muted: false, is_muted_forever: false, muted_until: null },
+        { muted: false },
+        "chatActions.unmuted"
+      );
+    },
+    [runSettingsAction]
+  );
+
+  const removeLocally = useCallback(
+    (id) => updateLocalConversations((prev) => prev.filter((c) => c.id !== id)),
+    [updateLocalConversations]
+  );
+
+  const confirmDelete = useCallback(
+    (item) => {
+      Alert.alert(t("chatActions.deleteTitle"), t("chatActions.deleteBody"), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("chatActions.delete"),
+          style: "destructive",
+          onPress: async () => {
+            const before = conversations;
+            removeLocally(item.id);
+            try {
+              await deleteConversationForMe(item.id);
+              Toast.show({ type: "success", text1: t("chatActions.deleted") });
+              refreshChatCount();
+            } catch (error) {
+              updateLocalConversations(() => before);
+              showActionError(error);
+            }
+          },
+        },
+      ]);
+    },
+    [conversations, refreshChatCount, removeLocally, showActionError, t, updateLocalConversations]
+  );
+
+  const confirmBlock = useCallback(
+    (item) => {
+      const other = item.participants?.[0];
+      if (!other?.id) return;
+      const name = other.profile_name || other.username;
+      Alert.alert(t("chatActions.blockTitle", { name }), t("chatActions.blockBody"), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("chatActions.block"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUserApi(other.id);
+              if (other.username && blockUserInContext) {
+                await blockUserInContext(other.username);
+              }
+              removeLocally(item.id);
+              Toast.show({ type: "success", text1: t("chatActions.blocked") });
+              refreshChatCount();
+            } catch (error) {
+              showActionError(error);
+            }
+          },
+        },
+      ]);
+    },
+    [blockUserInContext, refreshChatCount, removeLocally, showActionError, t]
+  );
+
+  const confirmLeave = useCallback(
+    (item) => {
+      const name = item.name || "";
+      Alert.alert(t("chatActions.leaveTitle", { name }), t("chatActions.leaveBody"), [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("chatActions.leaveGroup"),
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await leaveGroupConversation(item.id);
+              removeLocally(item.id);
+              Toast.show({ type: "success", text1: t("chatActions.left") });
+              refreshChatCount();
+            } catch (error) {
+              showActionError(error);
+            }
+          },
+        },
+      ]);
+    },
+    [refreshChatCount, removeLocally, showActionError, t]
+  );
+
+  // Sheet actions run after the sheet has started closing, so an Alert or a
+  // toast doesn't fight the closing animation.
+  const sheetAction = useCallback(
+    (fn) => () => {
+      hideBottomSheet();
+      setTimeout(fn, 250);
+    },
+    [hideBottomSheet]
+  );
+
+  const openMuteSheet = useCallback(
+    (item) => {
+      const option = (key, minutes) => ({
+        key,
+        label: t(`chatActions.${key}`),
+        icon: minutes ? "time-outline" : "notifications-off-outline",
+        onPress: sheetAction(() => setMuted(item, minutes)),
+      });
+      showBottomSheet(
+        <ConversationActionsSheet
+          title={t("chatActions.muteTitle")}
+          tokens={sheetTokens}
+          theme={theme}
+          onClose={hideBottomSheet}
+          groups={[
+            [
+              option("mute15m", 15),
+              option("mute1h", 60),
+              option("mute8h", 480),
+              option("mute24h", 1440),
+              option("muteForever", null),
+            ],
+          ]}
+        />
+      );
+    },
+    [hideBottomSheet, setMuted, sheetAction, sheetTokens, showBottomSheet, t, theme]
+  );
+
+  const openActionsSheet = useCallback(
+    (item) => {
+      const isPublic = isPublicGroupChat(item);
+      const isGroup = item.type === "group" && !isPublic;
+      const isPrivate = item.type === "private";
+      const unread = (item.unread_count || 0) > 0;
+      const mutedHint =
+        item.is_muted && !item.is_muted_forever && item.muted_until
+          ? t("chatActions.mutedUntil", { time: dayjs(item.muted_until).format("HH:mm DD/MM") })
+          : null;
+
+      const mainRows = [
+        {
+          key: "pin",
+          label: item.is_pinned ? t("chatActions.unpin") : t("chatActions.pin"),
+          icon: item.is_pinned ? "pin-outline" : "pin",
+          onPress: sheetAction(() => togglePin(item)),
+        },
+        {
+          key: "archive",
+          label: item.is_archived ? t("chatActions.unarchive") : t("chatActions.archive"),
+          icon: item.is_archived ? "file-tray-full-outline" : "archive-outline",
+          onPress: sheetAction(() => toggleArchive(item)),
+        },
+        {
+          key: "unread",
+          label: unread ? t("chatActions.markRead") : t("chatActions.markUnread"),
+          icon: unread ? "mail-open-outline" : "mail-unread-outline",
+          onPress: sheetAction(() => toggleUnread(item)),
+        },
+        item.is_muted
+          ? {
+              key: "unmute",
+              label: t("chatActions.unmute"),
+              hint: mutedHint,
+              icon: "notifications-outline",
+              onPress: sheetAction(() => unmute(item)),
+            }
+          : {
+              key: "mute",
+              label: t("chatActions.mute"),
+              icon: "notifications-off-outline",
+              // Swap the sheet's content for the duration picker.
+              onPress: () => openMuteSheet(item),
+            },
+      ];
+
+      const dangerRows = [];
+      if (!isPublic) {
+        dangerRows.push({
+          key: "delete",
+          label: t("chatActions.delete"),
+          icon: "trash-outline",
+          destructive: true,
+          onPress: sheetAction(() => confirmDelete(item)),
+        });
+      }
+      if (isPrivate && item.participants?.[0]?.id) {
+        dangerRows.push({
+          key: "block",
+          label: t("chatActions.block"),
+          icon: "remove-circle-outline",
+          destructive: true,
+          onPress: sheetAction(() => confirmBlock(item)),
+        });
+      }
+      if (isGroup) {
+        dangerRows.push({
+          key: "leave",
+          label: t("chatActions.leaveGroup"),
+          icon: "exit-outline",
+          destructive: true,
+          onPress: sheetAction(() => confirmLeave(item)),
+        });
+      }
+
+      showBottomSheet(
+        <ConversationActionsSheet
+          title={getChatName(item)}
+          tokens={sheetTokens}
+          theme={theme}
+          onClose={hideBottomSheet}
+          groups={[mainRows, dangerRows]}
+        />
+      );
+    },
+    // getChatName only reads `t`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      confirmBlock,
+      confirmDelete,
+      confirmLeave,
+      hideBottomSheet,
+      openMuteSheet,
+      sheetAction,
+      sheetTokens,
+      showBottomSheet,
+      t,
+      theme,
+      toggleArchive,
+      togglePin,
+      toggleUnread,
+      unmute,
+    ]
+  );
+
+  const handleLongPress = useCallback(
+    (item) => {
+      closeOpenRow();
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      openActionsSheet(item);
+    },
+    [closeOpenRow, openActionsSheet]
+  );
+
+  const swipeLabels = useMemo(
+    () => ({
+      more: t("chatActions.more"),
+      pin: t("chatActions.pin"),
+      unpin: t("chatActions.unpin"),
+      archive: t("chatActions.archive"),
+      unarchive: t("chatActions.unarchive"),
+    }),
+    [t]
+  );
+
   const unreadTotalCount = useMemo(
-    () => conversations.reduce((acc, c) => acc + (c.unread_count > 0 ? 1 : 0), 0),
+    () =>
+      conversations.reduce(
+        (acc, c) => acc + (!c.is_archived && c.unread_count > 0 ? 1 : 0),
+        0
+      ),
+    [conversations]
+  );
+
+  const archivedCount = useMemo(
+    () => conversations.reduce((acc, c) => acc + (c.is_archived ? 1 : 0), 0),
     [conversations]
   );
 
@@ -336,6 +759,11 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
         blockedUsers &&
         blockedUsers.includes(item.participants[0].username)
       ) {
+        return false;
+      }
+
+      // Archived chats only show under the "Archived" filter.
+      if (activeFilter === "archived" ? !item.is_archived : item.is_archived) {
         return false;
       }
 
@@ -510,6 +938,20 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
     }
 
     return (
+      <SwipeableConversationRow
+        labels={swipeLabels}
+        textColor={theme.subText}
+        onWillOpen={handleRowWillOpen}
+        onClosed={handleRowClosed}
+        actions={{
+          isPinned: !!item.is_pinned,
+          isArchived: !!item.is_archived,
+          onMore: () => openActionsSheet(item),
+          onPin: () => togglePin(item),
+          onArchive: () => toggleArchive(item),
+        }}
+      >
+        {({ guardPress }) => (
       <TouchableOpacity
         style={[
           styles.card,
@@ -519,12 +961,15 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
           },
         ]}
         activeOpacity={0.75}
-        onPress={() => {
+        delayLongPress={350}
+        onLongPress={guardPress(() => handleLongPress(item))}
+        onPress={guardPress(() => {
+          closeOpenRow();
           navigation.navigate("ConversationScreen", {
             conversationId: item.id,
             conversation: item,
           });
-        }}
+        })}
       >
         {/* Left: Avatar with Online indicator */}
         <View style={styles.avatarWrapper}>
@@ -559,25 +1004,46 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
 
         {/* Right: Meta (Time + Status indicator) */}
         <View style={styles.meta}>
-          <Text
-            style={[
-              styles.time,
-              {
-                color: unread ? (isDarkMode ? "#4ADE80" : "#16A34A") : theme.subText,
-                fontWeight: unread ? "600" : "400",
-              },
-            ]}
-          >
-            {item.latest_message?.created_at
-              ? formatMessageTime(item.latest_message.created_at, t)
-              : ""}
-          </Text>
+          <View style={styles.timeRow}>
+            {item.is_pinned ? (
+              <Ionicons
+                name="pin"
+                size={12}
+                color={theme.subText}
+                style={styles.pinIcon}
+                accessibilityLabel={t("chatActions.pinnedLabel")}
+              />
+            ) : null}
+            <Text
+              style={[
+                styles.time,
+                {
+                  color: unread ? (isDarkMode ? "#4ADE80" : "#16A34A") : theme.subText,
+                  fontWeight: unread ? "600" : "400",
+                },
+              ]}
+            >
+              {item.latest_message?.created_at
+                ? formatMessageTime(item.latest_message.created_at, t)
+                : ""}
+            </Text>
+          </View>
 
           <View style={styles.statusContainer}>
             {unread ? (
-              <View style={styles.unreadBadge}>
+              <View
+                style={[
+                  styles.unreadBadge,
+                  item.is_marked_unread && item.unread_count <= 1 && styles.unreadDot,
+                  item.is_muted && { backgroundColor: theme.subText },
+                ]}
+              >
                 <Text style={styles.unreadBadgeText}>
-                  {item.unread_count > 99 ? "99+" : item.unread_count}
+                  {item.is_marked_unread && item.unread_count <= 1
+                    ? ""
+                    : item.unread_count > 99
+                    ? "99+"
+                    : item.unread_count}
                 </Text>
               </View>
             ) : isMyself ? (
@@ -614,6 +1080,8 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
           </View>
         </View>
       </TouchableOpacity>
+        )}
+      </SwipeableConversationRow>
     );
   };
 
@@ -751,7 +1219,12 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
 
       {/* Filter Pills (Tất cả, Chưa đọc, Nhóm) */}
       {showFilterPills && (
-        <View style={styles.filterPillsRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterPillsScroll}
+          contentContainerStyle={styles.filterPillsRow}
+        >
           <TouchableOpacity
             style={[
               styles.filterPill,
@@ -770,7 +1243,7 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
                 activeFilter === "all" ? styles.filterPillTextActive : { color: theme.subText },
               ]}
             >
-              Tất cả
+              {t("chatActions.filterAll")}
             </Text>
           </TouchableOpacity>
 
@@ -792,7 +1265,7 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
                 activeFilter === "unread" ? styles.filterPillTextActive : { color: theme.subText },
               ]}
             >
-              Chưa đọc {unreadTotalCount > 0 ? `(${unreadTotalCount})` : ""}
+              {t("chatActions.filterUnread")} {unreadTotalCount > 0 ? `(${unreadTotalCount})` : ""}
             </Text>
           </TouchableOpacity>
 
@@ -814,10 +1287,32 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
                 activeFilter === "group" ? styles.filterPillTextActive : { color: theme.subText },
               ]}
             >
-              Nhóm
+              {t("chatActions.filterGroup")}
             </Text>
           </TouchableOpacity>
-        </View>
+
+          <TouchableOpacity
+            style={[
+              styles.filterPill,
+              activeFilter === "archived"
+                ? styles.filterPillActive
+                : {
+                    backgroundColor: isDarkMode ? "#1B1E24" : "#FFFFFF",
+                    borderColor: isDarkMode ? "#282B34" : "#E2E8F0",
+                  },
+            ]}
+            onPress={() => setActiveFilter("archived")}
+          >
+            <Text
+              style={[
+                styles.filterPillText,
+                activeFilter === "archived" ? styles.filterPillTextActive : { color: theme.subText },
+              ]}
+            >
+              {t("chatActions.filterArchived")} {archivedCount > 0 ? `(${archivedCount})` : ""}
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       )}
 
       {/* Loading indicator */}
@@ -842,6 +1337,7 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={Platform.OS === "android"}
           onScroll={handleScroll}
+          onScrollBeginDrag={closeOpenRow}
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -869,6 +1365,8 @@ export default function ChatScreen({ navigation, scrollTriggerRef }) {
               <Text style={[styles.emptyText, { color: theme.subText }]}>
                 {search
                   ? t('chat.noConversations', 'Không tìm thấy cuộc trò chuyện')
+                  : activeFilter === "archived"
+                  ? t("chatActions.noArchived")
                   : t('chat.noMessages', 'Chưa có tin nhắn')}
               </Text>
             </View>
@@ -1009,13 +1507,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
+  filterPillsScroll: {
+    flexGrow: 0,
+    marginBottom: 8,
+    zIndex: 10,
+  },
   filterPillsRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    marginBottom: 8,
     gap: 8,
-    zIndex: 10,
   },
   filterPill: {
     paddingHorizontal: 14,
@@ -1110,6 +1611,14 @@ const styles = StyleSheet.create({
   time: {
     fontSize: 12,
   },
+  timeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  pinIcon: {
+    marginRight: 4,
+    transform: [{ rotate: "45deg" }],
+  },
   statusContainer: {
     minHeight: 20,
     justifyContent: "center",
@@ -1130,6 +1639,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 6,
     backgroundColor: "#22C55E",
+  },
+  // "Marked as unread" with nothing actually new: a plain dot, no number.
+  unreadDot: {
+    minWidth: 12,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    paddingHorizontal: 0,
   },
   unreadBadgeText: {
     color: "#FFFFFF",

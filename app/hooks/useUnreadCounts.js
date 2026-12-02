@@ -52,7 +52,10 @@ export const useUnreadCounts = () => {
               !(
                 conversation.type === "group" &&
                 conversation.name?.trim().normalize("NFC").toLowerCase() === "tán gẫu linh tinh"
-              )
+              ) &&
+              // Muted and archived chats don't count towards the tab badge.
+              !conversation.is_muted &&
+              !conversation.is_archived
           )
           .reduce(
             (total, conversation) => total + (conversation.unread_count || 0),
