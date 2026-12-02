@@ -86,6 +86,21 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Validate upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" > /dev/null
+            rm -f "$KEYSTORE_PATH"
+            echo "Upload keystore validated successfully."
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
@@ -153,19 +168,19 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             echo "Signing AAB and APK with upload keystore..."
             KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
-            echo -n "$ANDROID_KEYSTORE_BASE64" | base64 --decode -o "$KEYSTORE_PATH"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
             # Remove existing debug signature entries before re-signing AAB with the upload key
-            zip -d dist/app-release.aab "META-INF/*.SF" "META-INF/*.DSA" "META-INF/*.RSA" "META-INF/*.EC" || true
-            jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            zip -d dist/app-release.aab "META-INF/MANIFEST.MF" "META-INF/*.SF" "META-INF/*.DSA" "META-INF/*.RSA" "META-INF/*.EC" || true
+            jarsigner -digestalg SHA-256 \
               -keystore "$KEYSTORE_PATH" \
-              -storepass "$ANDROID_KEYSTORE_PASSWORD" \
-              -keypass "$ANDROID_KEY_PASSWORD" \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD \
+              -keypass:env ANDROID_KEY_PASSWORD \
               dist/app-release.aab "$ANDROID_KEY_ALIAS"
             "$APKSIGNER" sign \
               --ks "$KEYSTORE_PATH" \
-              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
-              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
               dist/app-release.apk
             rm -f "$KEYSTORE_PATH"
           else
