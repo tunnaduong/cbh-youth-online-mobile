@@ -42,6 +42,9 @@ const UserNameRow = React.memo(({
   // The account's role; overrides the theme's is_admin / is_teacher flags
   // ([QTV] / [GV] badge).
   role,
+  // true: the name may wrap onto several lines and the badges flow after it
+  // (wrapping too) instead of the name being cut with "…".
+  wrap = false,
   style,
   containerStyle,
   children,
@@ -51,13 +54,13 @@ const UserNameRow = React.memo(({
   const tick = verifiedSize || Math.round(fontSize * 1.1);
 
   return (
-    <View style={[styles.row, containerStyle]}>
+    <View style={[styles.row, wrap && styles.wrapRow, containerStyle]}>
       <StyledName
         theme={theme}
         variant={variant}
         {...rest}
-        style={[style, styles.name]}
-        numberOfLines={1}
+        style={[style, styles.name, wrap && styles.wrapName]}
+        numberOfLines={wrap ? undefined : 1}
         ellipsizeMode="tail"
       >
         {name ?? ""}
@@ -77,6 +80,8 @@ const styles = StyleSheet.create({
   // Works for both forms of StyledName: a <Text>, or the <View> of a layered
   // (outline / toon) name, whose own style already shrinks.
   name: { flexShrink: 1, minWidth: 0 },
+  wrapRow: { flexWrap: "wrap", rowGap: 2 },
+  wrapName: { flexShrink: 1, maxWidth: "100%" },
   tick: { marginLeft: 4, flexShrink: 0 },
 });
 

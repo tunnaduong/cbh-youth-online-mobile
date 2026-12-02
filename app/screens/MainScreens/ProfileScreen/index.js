@@ -1112,14 +1112,15 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
                 ) : null}
               </TouchableOpacity>
               <View style={{ paddingBottom: 16, flex: 1 }}>
-                {/* One line: a long name ends in "…" so the name icon and
-                    the tick stay beside it. */}
+                {/* A long name wraps onto the next line and the name
+                    icon, badge and tick flow along after it. */}
                 <UserNameRow
                   name={userData?.profile?.profile_name}
                   theme={profileTheme}
                   tier={userData?.member_tier}
                   role={userData?.role || userData?.profile?.role || null}
                   variant="full"
+                  wrap
                   verified={!!userData?.profile?.verified}
                   verifiedSize={23}
                   verifiedColor={theme.primary}
