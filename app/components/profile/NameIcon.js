@@ -19,18 +19,21 @@ import { useTheme } from "../../contexts/ThemeContext";
  *   role  - the account's role, overriding the theme's `is_admin` /
  *           `is_teacher` flags ([QTV] / [GV] badge)
  *   size  - the font size of the name it follows (default 14)
+ *   boxedBadge / badgeTone - passed to StaffBadge (`boxed`, `tone`)
  *   style - extra layout style (margins)
  *
  * It is a <Text>, so it can sit in a row next to the name or be nested inside
  * another <Text> (where the margin is ignored - put a space before it).
  */
-const NameIcon = ({ theme, tier, role, size = 14, style }) => {
+const NameIcon = ({ theme, tier, role, size = 14, style, boxedBadge = false, badgeTone }) => {
   const { theme: appTheme } = useTheme();
   const glyph = getNameIcon(theme);
   // Admins get a [QTV] and teachers a [GV] badge after the icon. `role`
   // (the profile's) wins over the theme's flags when it is passed.
-  const staff = role !== undefined ? staffBadgeForRole(role) : getStaffBadge(theme);
-  const badge = staff ? <StaffBadge kind={staff} size={size} /> : null;
+  // [AI] (Yoyo AI) always wins: the AI account's role is "user".
+  const themeBadge = getStaffBadge(theme);
+  const staff = themeBadge === "ai" ? "ai" : role !== undefined ? staffBadgeForRole(role) : themeBadge;
+  const badge = staff ? <StaffBadge kind={staff} size={size} boxed={boxedBadge} tone={badgeTone} /> : null;
 
   // No glyph: the icon of a member tier - the one a Pro member picked, or
   // by default the tier the member is in (`tier`: for places where it does

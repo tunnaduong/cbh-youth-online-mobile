@@ -20,7 +20,7 @@ import { useTheme } from "../../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { AndroidGlassBackdrop } from "../../components/GlassModules";
 import LiquidTabBar from "../../components/LiquidTabBar";
-import { markAllNotificationsAsRead } from "../../services/api/Api";
+import { markNotificationsSeen } from "../../services/api/Api";
 import AccountSwitcherModal from "../../components/AccountSwitcherModal";
 import { NativeEventEmitter, NativeModules } from "react-native";
 
@@ -254,7 +254,7 @@ export default function MainScreens({ navigation: stackNavigation }) {
   const handleAndroidTabPress = (routeName) => {
     if (routeName === "Notifications") {
       setNotificationUnreadCount(0);
-      markAllNotificationsAsRead().catch(() => {});
+      markNotificationsSeen().catch(() => {});
     }
     if (currentRoute === routeName) {
       TAB_RELOAD_TRIGGERS[routeName]?.();
@@ -434,7 +434,7 @@ export default function MainScreens({ navigation: stackNavigation }) {
             listeners={{
               tabPress: () => {
                 setNotificationUnreadCount(0);
-                markAllNotificationsAsRead().catch(() => {});
+                markNotificationsSeen().catch(() => {});
                 if (currentRoute === "Notifications") {
                   triggerNotificationScrollOrReload();
                 }

@@ -23,6 +23,7 @@ import {
   getNotifications,
   markNotificationAsRead,
   markAllNotificationsAsRead,
+  markNotificationsSeen,
   deleteNotification,
   isRequestCanceled,
 } from "../../../services/api/Api";
@@ -38,6 +39,8 @@ import NameIcon from "../../../components/profile/NameIcon";
 import { getNameIcon, getStaffBadge } from "../../../utils/profileTheme";
 import { AvatarFrameWrap } from "../../../components/profile/AvatarFrame";
 import { LinearGradient } from "expo-linear-gradient";
+import Toast from "react-native-toast-message";
+import { apiErrorMessage } from "../../../utils/apiMessage";
 
 const MODERATED_CONTENT_TYPES = ["topic", "comment", "message", "story"];
 const contentTypeKey = (contentType) =>
@@ -443,8 +446,9 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
           if (formattedNotifications.length > 0) {
             storage.set("cached_notifications", JSON.stringify(formattedNotifications));
           }
-          // Automatically mark all as read whenever the user views the screen
-          markAllNotificationsAsRead().catch(() => {});
+          // Viewing the list only clears the bell badge ("seen"); each
+          // notification stays unread until it is opened or "mark all read".
+          markNotificationsSeen().catch(() => {});
           setNotificationUnreadCount(0);
         }
 
@@ -482,20 +486,45 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
     };
   }, [fetchNotifications]);
 
-  // When user focuses or switches to the Notification screen:
-  // Automatically mark all as read immediately (no need to tap checkmark)
+  // Focusing the screen clears the bell badge only - the notifications
+  // themselves keep their unread look until tapped (or "mark all read").
   useFocusEffect(
     useCallback(() => {
       setNotificationUnreadCount(0);
-      markAllNotificationsAsRead()
-        .then(() => {
-          setNotifications((prev) =>
-            prev.map((notif) => (notif.is_read ? notif : { ...notif, is_read: true, read: true }))
-          );
-        })
-        .catch(() => {});
+      markNotificationsSeen().catch(() => {});
     }, [setNotificationUnreadCount])
   );
+
+  const hasUnread = useMemo(
+    () => notifications.some((notif) => !notif.read && !notif.is_read),
+    [notifications]
+  );
+  const [markingAll, setMarkingAll] = useState(false);
+
+  const handleMarkAllAsRead = useCallback(async () => {
+    if (markingAll) return;
+    if (!hasUnread) {
+      Toast.show({ type: "info", text1: t("notifications.allAlreadyRead") });
+      return;
+    }
+    setMarkingAll(true);
+    try {
+      await markAllNotificationsAsRead();
+      setNotifications((prev) => {
+        const next = prev.map((notif) =>
+          notif.read || notif.is_read ? notif : { ...notif, is_read: true, read: true }
+        );
+        storage.set("cached_notifications", JSON.stringify(next));
+        return next;
+      });
+      setNotificationUnreadCount(0);
+      Toast.show({ type: "success", text1: t("notifications.markedAllRead") });
+    } catch (error) {
+      Toast.show({ type: "error", text1: t("common.error"), text2: apiErrorMessage(error) });
+    } finally {
+      setMarkingAll(false);
+    }
+  }, [markingAll, hasUnread, t, setNotificationUnreadCount]);
 
   const flatListRef = useRef(null);
 
@@ -533,14 +562,17 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
 
   const handleMarkAsRead = async (notificationId) => {
     try {
-      await markNotificationAsRead(notificationId);
-      setNotifications((prev) =>
-        prev.map((notif) =>
+      // Optimistic: the card loses its unread look as soon as it is tapped.
+      setNotifications((prev) => {
+        const next = prev.map((notif) =>
           notif.id === notificationId
             ? { ...notif, is_read: true, read: true }
             : notif
-        )
-      );
+        );
+        storage.set("cached_notifications", JSON.stringify(next));
+        return next;
+      });
+      await markNotificationAsRead(notificationId);
     } catch (error) {
       console.error("Error marking notification as read:", error);
     }
@@ -626,10 +658,14 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
             backgroundColor: isDarkMode ? "#18181B" : "#FFFFFF",
             borderColor: isDarkMode ? "#27272A" : "#F0F2F5",
           },
-          isUnread && styles.cardUnread,
+          isUnread && [
+            styles.cardUnread,
+            // A faint green wash so unread cards stand out from read ones.
+            { backgroundColor: isDarkMode ? "#14211A" : "#F2FBF4" },
+          ],
         ]}
         onPress={() => {
-          if (!item.read) {
+          if (isUnread) {
             handleMarkAsRead(item.id);
           }
           const target = resolveNotificationTarget({
@@ -702,7 +738,7 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
                   {userName}
                 </StyledName>
                 {getNameIcon(actorTheme) || getStaffBadge(actorTheme) ? " " : ""}
-                <NameIcon theme={actorTheme} size={13} />
+                <NameIcon theme={actorTheme} size={13.5} boxedBadge badgeTone="soft" />
                 {" "}{displayContent}
               </>
             )}
@@ -757,7 +793,7 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
               { borderTopLeftRadius: 14, borderTopRightRadius: 14, borderBottomColor: theme.border },
             ]}
             onPress={() => {
-              if (selectedNotification && !selectedNotification.read) {
+              if (selectedNotification && !selectedNotification.read && !selectedNotification.is_read) {
                 handleMarkAsRead(selectedNotification.id);
               }
               setShowActionMenu(false);
@@ -845,25 +881,56 @@ export default function NotificationScreen({ navigation, scrollTriggerRef }) {
           {/* Decorative Sparkle ✦ */}
           <Text style={styles.sparkleStar}>✦</Text>
 
-          {/* Top-Right: Settings / Filter Button */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => navigation.navigate("NotificationSettingsScreen")}
-            style={[
-              styles.filterIconButton,
-              {
-                backgroundColor: isDarkMode
-                  ? "rgba(34, 197, 94, 0.2)"
-                  : "rgba(34, 197, 94, 0.14)",
-              },
-            ]}
-          >
-            <Ionicons
-              name="options-outline"
-              size={21}
-              color={isDarkMode ? "#4ADE80" : "#16A34A"}
-            />
-          </TouchableOpacity>
+          {/* Top-Right: Mark all read + Settings */}
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleMarkAllAsRead}
+              disabled={markingAll}
+              accessibilityRole="button"
+              accessibilityLabel={t("notifications.markAllRead")}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              style={[
+                styles.filterIconButton,
+                {
+                  backgroundColor: isDarkMode
+                    ? "rgba(34, 197, 94, 0.2)"
+                    : "rgba(34, 197, 94, 0.14)",
+                  opacity: hasUnread ? 1 : 0.55,
+                },
+              ]}
+            >
+              {markingAll ? (
+                <ActivityIndicator size="small" color={isDarkMode ? "#4ADE80" : "#16A34A"} />
+              ) : (
+                <Ionicons
+                  name="checkmark-done-outline"
+                  size={22}
+                  color={isDarkMode ? "#4ADE80" : "#16A34A"}
+                />
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("notifications.settings")}
+              activeOpacity={0.75}
+              onPress={() => navigation.navigate("NotificationSettingsScreen")}
+              style={[
+                styles.filterIconButton,
+                {
+                  backgroundColor: isDarkMode
+                    ? "rgba(34, 197, 94, 0.2)"
+                    : "rgba(34, 197, 94, 0.14)",
+                },
+              ]}
+            >
+              <Ionicons
+                name="options-outline"
+                size={21}
+                color={isDarkMode ? "#4ADE80" : "#16A34A"}
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Filter Tabs Row */}
@@ -1069,9 +1136,14 @@ const styles = StyleSheet.create({
   sparkleStar: {
     position: "absolute",
     top: 36,
-    right: 68,
+    right: 118,
     fontSize: 18,
     color: "#86EFAC",
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   filterIconButton: {
     width: 42,

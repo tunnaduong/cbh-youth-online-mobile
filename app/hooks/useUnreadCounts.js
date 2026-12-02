@@ -52,7 +52,10 @@ export const useUnreadCounts = () => {
               !(
                 conversation.type === "group" &&
                 conversation.name?.trim().normalize("NFC").toLowerCase() === "tán gẫu linh tinh"
-              )
+              ) &&
+              // Muted and archived chats don't count towards the tab badge.
+              !conversation.is_muted &&
+              !conversation.is_archived
           )
           .reduce(
             (total, conversation) => total + (conversation.unread_count || 0),
@@ -83,13 +86,13 @@ export const useUnreadCounts = () => {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      // Handle different response formats: response.unread_count or response.data.unread_count
+      // The bell shows `unseen_count` (unread notifications that came in
+      // since the tab was last opened); older APIs only send `unread_count`.
+      const body = response?.unread_count !== undefined || response?.unseen_count !== undefined
+        ? response
+        : response?.data;
       const unreadCount =
-        response?.unread_count !== undefined
-          ? response.unread_count
-          : response?.data?.unread_count !== undefined
-          ? response.data.unread_count
-          : undefined;
+        body?.unseen_count !== undefined ? body.unseen_count : body?.unread_count;
 
       if (unreadCount !== undefined) {
         setNotificationUnreadCount(unreadCount);

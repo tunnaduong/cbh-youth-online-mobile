@@ -103,6 +103,7 @@ export function normalizeTheme(theme) {
  */
 export function getStaffBadge(theme) {
   if (!theme || typeof theme !== "object") return null;
+  if (theme.is_ai === true) return "ai";
   if (theme.is_admin === true) return "admin";
   if (theme.is_teacher === true) return "teacher";
   return null;
@@ -110,7 +111,7 @@ export function getStaffBadge(theme) {
 
 /** Like getStaffBadge, from an account's `role` (profile screen). */
 export function staffBadgeForRole(role) {
-  return role === "admin" || role === "teacher" ? role : null;
+  return role === "admin" || role === "teacher" || role === "ai" ? role : null;
 }
 
 /** Trộn một màu hex với đen/trắng: ratio > 0 làm sáng, < 0 làm tối. */

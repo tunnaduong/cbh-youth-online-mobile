@@ -745,6 +745,17 @@ export const createConversation = (id) => {
   });
 };
 
+// The viewer's own list settings for a conversation (Messenger-style swipe /
+// long-press actions). params: { pinned?, archived?, unread?, muted?, mute_minutes? }
+export const updateConversationSettings = (id, params) => {
+  return Api.putRequest(`/v1.0/chat/conversations/${id}/settings`, params);
+};
+
+// "Delete for me": hides the history for the viewer only.
+export const deleteConversationForMe = (id) => {
+  return Api.deleteRequest(`/v1.0/chat/conversations/${id}`);
+};
+
 export const markConversationAsRead = (id) => {
   return Api.postRequest(`/v1.0/chat/conversations/${id}/read`);
 };
@@ -918,6 +929,12 @@ export const markNotificationAsRead = (id) => {
 
 export const markAllNotificationsAsRead = () => {
   return Api.postRequest("/v1.0/notifications/read-all");
+};
+
+// Opening the notifications tab: clears the bell badge (`unseen_count`)
+// without marking anything read.
+export const markNotificationsSeen = () => {
+  return Api.postRequest("/v1.0/notifications/seen");
 };
 
 export const deleteNotification = (id) => {

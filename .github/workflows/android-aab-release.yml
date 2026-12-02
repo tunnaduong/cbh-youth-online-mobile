@@ -1,0 +1,324 @@
+name: Release Android AAB & APK to GitHub Releases
+
+# Each pull request merged into main builds a production-channel Android App
+# Bundle (.aab) and release APK (.apk) with beta features disabled and publishes
+# both to a GitHub Release. Can also be started manually from the Actions tab.
+#
+# Optional signing secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64     Upload/release keystore (.jks/.keystore), base64
+#   ANDROID_KEYSTORE_PASSWORD   Keystore password
+#   ANDROID_KEY_ALIAS           Key alias
+#   ANDROID_KEY_PASSWORD        Key password
+# If those 4 secrets are not set, Gradle signs with keystores/debug.keystore
+# (same as build-android.yml).
+# Optional: DISCORD_WEBHOOK_ANDROID (same channel as build-android.yml).
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+  workflow_dispatch:
+
+# Never cancel a release build that may be halfway through publishing;
+# a second merge waits for the first one instead.
+concurrency:
+  group: android-aab-release
+  cancel-in-progress: false
+
+jobs:
+  release-aab:
+    name: Build & release Android AAB
+    # A closed pull request that was not merged does nothing.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # The merge commit on main (for a manual run: the chosen branch).
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Same build number as the rest of the CI: the highest run number reached
+      # by the two build workflows (what build-number.yml commits to main).
+      - name: Set build number, production OTA channel, and disable beta features
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          latest=0
+          for workflow in build-android.yml build-ios.yml; do
+            number=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?per_page=1" --jq '.workflow_runs[0].run_number // 0')
+            echo "$workflow: run #$number"
+            if [ "$number" -gt "$latest" ]; then latest=$number; fi
+          done
+          committed=$(node -p 'require("./app.json").expo.android.versionCode')
+          if [ "$committed" -gt "$latest" ]; then latest=$committed; fi
+          node scripts/set-build-number.js "$latest"
+          node scripts/set-ota-channel.js production
+          node scripts/set-beta-features.js 0
+          node scripts/set-commit-time.js
+          echo "APP_VERSION=$(node -p 'require("./app.json").expo.version')" >> "$GITHUB_ENV"
+          echo "APP_BUILD_NUMBER=$latest" >> "$GITHUB_ENV"
+
+      - name: Generate the native project (expo prebuild)
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Validate upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" > /dev/null
+            rm -f "$KEYSTORE_PATH"
+            echo "Upload keystore validated successfully."
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
+          gradle-home-cache-cleanup: false
+
+      - name: Cache Gradle caches & wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle', 'android/app/build.gradle', '**/*.gradle*') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Clean previous build outputs
+        run: |
+          cd android
+          ./gradlew clean --no-daemon
+
+      - name: Configure Gradle memory
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.parallel=false" >> ~/.gradle/gradle.properties
+          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m" >> ~/.gradle/gradle.properties
+          echo "org.gradle.caching=true" >> ~/.gradle/gradle.properties
+          echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
+
+      - name: Build Android App Bundle (AAB) & Release APK
+        run: |
+          cd android
+          ./gradlew bundleRelease assembleRelease \
+            -x lint -x test \
+            -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease \
+            --no-daemon
+
+      - name: Sign & verify AAB and APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$AAB" ]; then
+            echo "::error::AAB not found at $AAB"
+            exit 1
+          fi
+          if [ ! -f "$APK" ]; then
+            echo "::error::APK not found at $APK"
+            exit 1
+          fi
+
+          mkdir -p dist
+          cp "$AAB" dist/app-release.aab
+          cp "$APK" dist/app-release.apk
+
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Signing AAB and APK with upload keystore..."
+            KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            # Remove existing debug signature entries before re-signing AAB with the upload key
+            zip -d dist/app-release.aab "META-INF/MANIFEST.MF" "META-INF/*.SF" "META-INF/*.DSA" "META-INF/*.RSA" "META-INF/*.EC" || true
+            jarsigner -digestalg SHA-256 \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD \
+              -keypass:env ANDROID_KEY_PASSWORD \
+              dist/app-release.aab "$ANDROID_KEY_ALIAS"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              dist/app-release.apk
+            rm -f "$KEYSTORE_PATH"
+          else
+            echo "No upload keystore secrets set; keeping default Gradle signature."
+          fi
+
+          jarsigner -verify -verbose -certs dist/app-release.aab > /dev/null
+          "$APKSIGNER" verify --verbose --print-certs dist/app-release.apk
+          (cd dist && sha256sum app-release.aab | tee app-release.aab.sha256)
+          (cd dist && sha256sum app-release.apk | tee app-release.apk.sha256)
+
+      - name: Upload AAB & APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-android-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          path: |
+            dist/app-release.aab
+            dist/app-release.aab.sha256
+            dist/app-release.apk
+            dist/app-release.apk.sha256
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        id: release
+        uses: ncipollo/release-action@v1
+        with:
+          allowUpdates: true
+          removeArtifacts: true
+          artifacts: |
+            dist/app-release.aab
+            dist/app-release.aab.sha256
+            dist/app-release.apk
+            dist/app-release.apk.sha256
+          tag: "android-v${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}"
+          name: "Android v${{ env.APP_VERSION }} (Build ${{ env.APP_BUILD_NUMBER }})"
+          body: |
+            ### 🤖 Android Production Release (AAB + APK)
+            - **Version:** `${{ env.APP_VERSION }}` (Build `${{ env.APP_BUILD_NUMBER }}`)
+            - **OTA Channel:** `production` (`BETA_FEATURES = 0`)
+            - **Commit:** `${{ github.event.pull_request.merge_commit_sha || github.sha }}`
+            ${{ github.event.pull_request.number && format('- **PR:** #{0} {1}', github.event.pull_request.number, github.event.pull_request.title) || '' }}
+
+            Tải `app-release.aab` (upload Google Play) hoặc `app-release.apk` (cài trực tiếp) ở phần **Assets** bên dưới, kèm file `.sha256` để kiểm tra toàn vẹn.
+          prerelease: false
+          makeLatest: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Google Play credentials
+        id: play_creds
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_JSON" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload AAB to Google Play (Internal)
+        if: steps.play_creds.outputs.enabled == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.fatties.youth
+          releaseFiles: dist/app-release.aab
+          track: internal
+          status: completed
+
+      - name: Write job summary
+        id: summary
+        run: |
+          {
+            echo "### Android AAB Release Published"
+            echo "- Version: \`$APP_VERSION\` (build \`$APP_BUILD_NUMBER\`)"
+            echo "- Tag: \`android-v${APP_VERSION}-${APP_BUILD_NUMBER}\`"
+            echo "- Commit: \`$(git rev-parse --short HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "APP_BUILD_NUMBER=$APP_BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks"
+
+    outputs:
+      version: ${{ steps.summary.outputs.APP_VERSION }}
+      build: ${{ steps.summary.outputs.APP_BUILD_NUMBER }}
+      release_url: ${{ steps.release.outputs.html_url }}
+
+  notify-discord:
+    name: Send Discord Notification
+    runs-on: ubuntu-latest
+    needs: [release-aab]
+    if: always() && needs.release-aab.result != 'skipped'
+    steps:
+      - name: Notify
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_ANDROID }}
+          RESULT: ${{ needs.release-aab.result }}
+          VERSION: ${{ needs.release-aab.outputs.version }}
+          BUILD: ${{ needs.release-aab.outputs.build }}
+          RELEASE_URL: ${{ needs.release-aab.outputs.release_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: python
+        run: |
+          import os, json, urllib.request
+          url = os.environ.get("WEBHOOK_URL", "")
+          if not url:
+              print("No webhook, skipping")
+              raise SystemExit(0)
+          ok = os.environ["RESULT"] == "success"
+          pr = os.environ.get("PR_NUMBER")
+          pr_line = f"\n- **PR:** #{pr} {os.environ.get('PR_TITLE', '')}" if pr else ""
+          if ok:
+              version = os.environ.get("VERSION", "")
+              build = os.environ.get("BUILD", "")
+              rel_url = os.environ.get("RELEASE_URL", "")
+              title = f"📦 **NEW ANDROID AAB RELEASE ({version} - build {build})**"
+              desc = (
+                  f"📥 **GitHub Release:** {rel_url}\n"
+                  "- **OTA Channel:** `production` (`BETA_FEATURES = 0`)"
+                  + pr_line
+              )
+              color = 3066993
+          else:
+              title = "🔴 **ANDROID AAB RELEASE FAILED**"
+              desc = f"Xem log: {os.environ['RUN_URL']}" + pr_line
+              color = 15158332
+          payload = {"embeds": [{"title": title, "description": desc, "color": color}]}
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
+          )
+          try:
+              with urllib.request.urlopen(req) as r:
+                  print("Sent:", r.status)
+          except Exception as e:
+              print("Error:", e)
