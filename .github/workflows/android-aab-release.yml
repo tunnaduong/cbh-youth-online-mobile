@@ -1,8 +1,8 @@
-name: Release Android AAB to GitHub Releases
+name: Release Android AAB & APK to GitHub Releases
 
 # Each pull request merged into main builds a production-channel Android App
-# Bundle (.aab) with beta features disabled and publishes it as a GitHub Release.
-# Can also be started manually from the Actions tab.
+# Bundle (.aab) and release APK (.apk) with beta features disabled and publishes
+# both to a GitHub Release. Can also be started manually from the Actions tab.
 #
 # Optional signing secrets (Settings > Secrets and variables > Actions):
 #   ANDROID_KEYSTORE_BASE64     Upload/release keystore (.jks/.keystore), base64
@@ -118,15 +118,15 @@ jobs:
           echo "org.gradle.caching=true" >> ~/.gradle/gradle.properties
           echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
 
-      - name: Build Android App Bundle (AAB)
+      - name: Build Android App Bundle (AAB) & Release APK
         run: |
           cd android
-          ./gradlew bundleRelease \
+          ./gradlew bundleRelease assembleRelease \
             -x lint -x test \
             -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease \
             --no-daemon
 
-      - name: Sign AAB (if upload keystore secrets are set) and verify
+      - name: Sign & verify AAB and APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -134,40 +134,58 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           AAB=android/app/build/outputs/bundle/release/app-release.aab
+          APK=android/app/build/outputs/apk/release/app-release.apk
           if [ ! -f "$AAB" ]; then
             echo "::error::AAB not found at $AAB"
+            exit 1
+          fi
+          if [ ! -f "$APK" ]; then
+            echo "::error::APK not found at $APK"
             exit 1
           fi
 
           mkdir -p dist
           cp "$AAB" dist/app-release.aab
+          cp "$APK" dist/app-release.apk
+
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "Signing AAB with upload keystore..."
+            echo "Signing AAB and APK with upload keystore..."
             KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
             echo -n "$ANDROID_KEYSTORE_BASE64" | base64 --decode -o "$KEYSTORE_PATH"
-            # Remove existing debug signature entries before re-signing with the upload key
+            # Remove existing debug signature entries before re-signing AAB with the upload key
             zip -d dist/app-release.aab "META-INF/*.SF" "META-INF/*.DSA" "META-INF/*.RSA" "META-INF/*.EC" || true
             jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
               -keystore "$KEYSTORE_PATH" \
               -storepass "$ANDROID_KEYSTORE_PASSWORD" \
               -keypass "$ANDROID_KEY_PASSWORD" \
               dist/app-release.aab "$ANDROID_KEY_ALIAS"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              dist/app-release.apk
             rm -f "$KEYSTORE_PATH"
           else
             echo "No upload keystore secrets set; keeping default Gradle signature."
           fi
 
           jarsigner -verify -verbose -certs dist/app-release.aab > /dev/null
+          "$APKSIGNER" verify --verbose --print-certs dist/app-release.apk
           (cd dist && sha256sum app-release.aab | tee app-release.aab.sha256)
+          (cd dist && sha256sum app-release.apk | tee app-release.apk.sha256)
 
-      - name: Upload AAB Artifact
+      - name: Upload AAB & APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: app-aab-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          name: app-android-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
           path: |
             dist/app-release.aab
             dist/app-release.aab.sha256
+            dist/app-release.apk
+            dist/app-release.apk.sha256
           retention-days: 14
 
       - name: Publish GitHub Release
@@ -179,16 +197,18 @@ jobs:
           artifacts: |
             dist/app-release.aab
             dist/app-release.aab.sha256
+            dist/app-release.apk
+            dist/app-release.apk.sha256
           tag: "android-v${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}"
-          name: "Android AAB v${{ env.APP_VERSION }} (Build ${{ env.APP_BUILD_NUMBER }})"
+          name: "Android v${{ env.APP_VERSION }} (Build ${{ env.APP_BUILD_NUMBER }})"
           body: |
-            ### 🤖 Android App Bundle (Production)
+            ### 🤖 Android Production Release (AAB + APK)
             - **Version:** `${{ env.APP_VERSION }}` (Build `${{ env.APP_BUILD_NUMBER }}`)
             - **OTA Channel:** `production` (`BETA_FEATURES = 0`)
             - **Commit:** `${{ github.event.pull_request.merge_commit_sha || github.sha }}`
             ${{ github.event.pull_request.number && format('- **PR:** #{0} {1}', github.event.pull_request.number, github.event.pull_request.title) || '' }}
 
-            Tải `app-release.aab` ở phần **Assets** bên dưới (kèm `app-release.aab.sha256` để kiểm tra toàn vẹn).
+            Tải `app-release.aab` (upload Google Play) hoặc `app-release.apk` (cài trực tiếp) ở phần **Assets** bên dưới, kèm file `.sha256` để kiểm tra toàn vẹn.
           prerelease: false
           makeLatest: true
           token: ${{ secrets.GITHUB_TOKEN }}
