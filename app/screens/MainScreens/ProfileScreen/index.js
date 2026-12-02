@@ -87,6 +87,20 @@ const postHasVideo = (item) =>
       item?.video
   );
 
+// 950 -> "950", 1_100 -> "1.1K", 5_890_797 -> "5.8M": a stat always fits its tile.
+const compactCount = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value ?? 0;
+  const abs = Math.abs(n);
+  for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+    if (abs >= size) {
+      const v = n / size;
+      return `${v >= 100 ? Math.floor(v) : Math.floor(v * 10) / 10}${unit}`;
+    }
+  }
+  return String(n);
+};
+
 const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) => {
   const instanceToken = useRef({}).current;
   const flatListRef = useRef(null);
@@ -1279,8 +1293,8 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               onPress={() => setActiveTab("posts")}
             >
               <Text style={{ fontWeight: "600", fontSize: 11, color: theme.text }}>{t('profile.postsTab')}</Text>
-              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }}>
-                {userData?.stats?.posts}
+              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {compactCount(userData?.stats?.posts)}
               </Text>
             </TouchableOpacity>
 
@@ -1292,8 +1306,8 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               onPress={() => setActiveTab("following")}
             >
               <Text style={{ fontWeight: "600", fontSize: 11, color: theme.text }}>{t('profile.followingTab')}</Text>
-              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }}>
-                {userData?.stats?.following}
+              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {compactCount(userData?.stats?.following)}
               </Text>
             </TouchableOpacity>
 
@@ -1305,8 +1319,8 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               onPress={() => setActiveTab("followers")}
             >
               <Text style={{ fontWeight: "600", fontSize: 11, color: theme.text }}>{t('profile.followersTab')}</Text>
-              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }}>
-                {userData?.stats?.followers}
+              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {compactCount(userData?.stats?.followers)}
               </Text>
             </TouchableOpacity>
 
@@ -1318,8 +1332,8 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               onPress={() => setActiveTab("likes")}
             >
               <Text style={{ fontWeight: "600", fontSize: 11, color: theme.text }}>{t('profile.likesTab')}</Text>
-              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }}>
-                {userData?.stats?.total_likes_count}
+              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {compactCount(userData?.stats?.total_likes_count)}
               </Text>
             </TouchableOpacity>
 
@@ -1328,8 +1342,8 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               onPress={() => setShowMilestonesModal(true)}
             >
               <Text style={{ fontWeight: "600", fontSize: 11, color: theme.text }}>{t('profile.pointsTab')}</Text>
-              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }}>
-                {userData?.stats?.activity_points}
+              <Text style={{ fontWeight: "800", fontSize: 18, color: theme.text }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {compactCount(userData?.stats?.activity_points)}
               </Text>
             </TouchableOpacity>
           </View>

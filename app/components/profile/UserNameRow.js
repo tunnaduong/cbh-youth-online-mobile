@@ -125,7 +125,7 @@ const WrappedName = ({
         <StyledName theme={theme} variant="compact" style={style} {...rest}>
           {shown}
         </StyledName>
-        {showIcon && <NameIcon theme={theme} tier={tier} role={role} size={fontSize} />}
+        {showIcon && <NameIcon theme={theme} tier={tier} role={role} size={fontSize} boxedBadge />}
         {verified && (
           <>
             {" "}

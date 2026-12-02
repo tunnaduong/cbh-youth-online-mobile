@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 /**
  * The role badge that follows a name everywhere a name is shown:
@@ -20,11 +20,37 @@ const BADGES = {
   teacher: { text: "GV", label: "Giáo viên", color: "#3b82f6" },
 };
 
-const StaffBadge = ({ kind, size = 14, style }) => {
+const StaffBadge = ({ kind, size = 14, style, boxed = false }) => {
   const badge = BADGES[kind];
   if (!badge) return null;
 
   const fontSize = Math.max(9, Math.round(size * 0.68));
+
+  // `boxed`: a small rounded pill (a <View>), for a badge placed inline in
+  // a <Text> where a nested <Text> would lose its padding and radius.
+  if (boxed) {
+    return (
+      <View
+        accessibilityLabel={badge.label}
+        style={[
+          styles.pill,
+          {
+            backgroundColor: badge.color,
+            marginLeft: Math.max(4, Math.round(size * 0.25)),
+            paddingHorizontal: Math.max(4, Math.round(fontSize * 0.45)),
+            borderRadius: Math.round(fontSize * 0.4),
+            transform: [{ translateY: Math.round(fontSize * 0.15) }],
+          },
+          style,
+        ]}
+      >
+        <Text allowFontScaling={false} style={[styles.pillText, { fontSize, lineHeight: Math.round(fontSize * 1.3) }]}>
+          {badge.text}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <Text
       accessibilityLabel={badge.label}
@@ -47,6 +73,8 @@ const StaffBadge = ({ kind, size = 14, style }) => {
 };
 
 const styles = StyleSheet.create({
+  pill: { paddingVertical: 1 },
+  pillText: { color: "#fff", fontWeight: "800", letterSpacing: 0.4, fontStyle: "normal" },
   badge: {
     flexShrink: 0,
     color: "#fff",
