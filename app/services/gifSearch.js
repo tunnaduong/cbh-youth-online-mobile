@@ -7,7 +7,7 @@
  * server proxy is unavailable (404/503), it falls back to GIPHY directly.
  */
 import * as FileSystem from "expo-file-system/legacy";
-import Api from "./api/ApiByAxios";
+import { getRequest } from "./api/ApiByAxios";
 
 const DIRECT_GIPHY_KEY = process.env.EXPO_PUBLIC_GIPHY_API_KEY || "";
 const DIRECT_GIPHY_BASE = "https://api.giphy.com/v1/gifs";
@@ -92,7 +92,7 @@ export const fetchGifs = async ({
     : { limit, offset, lang };
 
   try {
-    const response = await Api.getRequest(path, { params, signal });
+    const response = await getRequest(path, { params, signal });
     const payload = response?.data || {};
     return {
       data: Array.isArray(payload.data) ? payload.data : [],
