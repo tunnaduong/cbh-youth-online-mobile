@@ -30,6 +30,7 @@ import { MarkdownTextInput } from "@expensify/react-native-live-markdown";
 import { useTheme } from "../../contexts/ThemeContext";
 import {
   LiquidGlassView,
+  isIOS26Glass,
   glassTint,
   flatSurface,
   androidGlassPerfProps,
@@ -460,12 +461,15 @@ const RedditCommentComposer = React.forwardRef(
         : null;
 
     const useGlass = !!LiquidGlassView;
+    const useNativeIos26Glass = isIOS26Glass && useGlass && liquidGlassEnabled;
     const GlassContainer = useGlass ? LiquidGlassView : View;
     const glassProps = useGlass
       ? {
-          // iOS 26+ uses native UIGlassEffectStyleRegular (Reddit's exact luminous glass).
+          // iOS 26+ uses native UIGlassEffectStyleRegular + interactive touch
+          // stretch/bounce on the floating pill and compact card.
           // Android is forced to "clear" + androidGlassPerfProps inside GlassModules.
           variant: isIOS ? "regular" : "clear",
+          interactive: isIOS26Glass && !isExpanded,
           tintColor: glassTint(isDarkMode),
           borderRadius: isActive ? CARD_RADIUS : IDLE_RADIUS,
           ...androidGlassPerfProps,
@@ -554,7 +558,9 @@ const RedditCommentComposer = React.forwardRef(
                 {
                   borderRadius: IDLE_RADIUS,
                   backgroundColor: fallbackBg,
+                  borderWidth: useNativeIos26Glass ? 0 : StyleSheet.hairlineWidth,
                   borderColor: cardBorderColor,
+                  overflow: useNativeIos26Glass ? "visible" : "hidden",
                 },
               ]}
             >
@@ -654,7 +660,9 @@ const RedditCommentComposer = React.forwardRef(
                 {
                   borderRadius: CARD_RADIUS,
                   backgroundColor: fallbackBg,
+                  borderWidth: useNativeIos26Glass ? 0 : StyleSheet.hairlineWidth,
                   borderColor: cardBorderColor,
+                  overflow: useNativeIos26Glass && !isExpanded ? "visible" : "hidden",
                 },
                 isExpanded && { flex: 1 },
               ]}

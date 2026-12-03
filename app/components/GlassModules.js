@@ -68,8 +68,11 @@ const hasNativeBlur = () => {
   return false;
 };
 
+const isIOS26Glass =
+  Platform.OS === "ios" && parseInt(String(Platform.Version), 10) >= 26;
+
 let BlurView = null;
-if (Platform.OS === "ios" && parseInt(Platform.Version, 10) < 26) {
+if (Platform.OS === "ios" && !isIOS26Glass) {
   try {
     if (hasNativeBlur()) {
       BlurView = require("expo-blur").BlurView;
@@ -222,11 +225,28 @@ const GatedLiquidGlassView = ({
   }
 
   if (liquidGlassEnabled) {
+    const flatStyle = StyleSheet.flatten(style);
+    const resolvedRadius =
+      borderRadius != null ? borderRadius : flatStyle?.borderRadius;
+    // On iOS 26+, the shared 0.4-alpha glassTint washes out UIGlassEffect's
+    // native optical lensing/highlights; soften the default tint while keeping
+    // explicit custom tints (e.g. colored buttons) intact.
+    const effectiveTint =
+      isIOS26Glass && tintColor === glassTint(isDarkMode)
+        ? isDarkMode
+          ? "rgba(18, 18, 22, 0.22)"
+          : "rgba(255, 255, 255, 0.14)"
+        : tintColor;
+    // Interactive iOS 26 UIGlassEffect expands/stretches outside its resting
+    // bounds on press-and-drag; keep overflow visible so it isn't clipped.
+    const effectiveStyle =
+      isIOS26Glass && rest.interactive ? [style, { overflow: "visible" }] : style;
+
     return (
       <RealLiquidGlassView
-        tintColor={tintColor}
-        style={style}
-        borderRadius={borderRadius}
+        tintColor={effectiveTint}
+        style={effectiveStyle}
+        borderRadius={resolvedRadius != null ? Math.round(resolvedRadius) : undefined}
         {...rest}
         {...ANDROID_CLEAR_VARIANT}
         {...ANDROID_NO_EDGE_REFLECTION}
@@ -336,6 +356,7 @@ const androidGlassPerfProps =
 export {
   LiquidGlassView,
   isGlassAvailable,
+  isIOS26Glass,
   AndroidGlassBackdrop,
   glassTint,
   flatSurface,
@@ -345,6 +366,7 @@ export {
 export default {
   LiquidGlassView,
   isGlassAvailable,
+  isIOS26Glass,
   AndroidGlassBackdrop,
   glassTint,
   flatSurface,

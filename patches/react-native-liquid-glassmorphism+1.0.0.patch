@@ -1,0 +1,34 @@
+diff --git a/node_modules/react-native-liquid-glassmorphism/ios/LiquidGlassmorphismView.mm b/node_modules/react-native-liquid-glassmorphism/ios/LiquidGlassmorphismView.mm
+index 55c6878..6a48156 100644
+--- a/node_modules/react-native-liquid-glassmorphism/ios/LiquidGlassmorphismView.mm
++++ b/node_modules/react-native-liquid-glassmorphism/ios/LiquidGlassmorphismView.mm
+@@ -390,7 +390,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+         [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:radius]];
+     self.cornerConfiguration = corners;
+     _effectView.cornerConfiguration = corners;
+-    self.clipsToBounds = YES; // clip children to the rounded shape
++    // Interactive UIGlassEffect expands and stretches elastically beyond its
++    // resting bounds on press-and-drag; clipping `self` shaves off that native
++    // bounce/stretch. `_effectView.cornerConfiguration` already shapes the glass.
++    self.clipsToBounds = _interactive ? NO : YES;
+     _effectView.clipsToBounds = NO; // let the glass draw its full edge treatment
+     if (shapeChanged) [self applyShapeMask]; // clears a previously-set mask
+   } else
+@@ -406,6 +409,17 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+   }
+ 
+   [super updateProps:props oldProps:oldProps];
++
++#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
++  if (@available(iOS 26.0, *)) {
++    if (!hasShape && _interactive) {
++      // Re-assert after `[super updateProps]` so an `overflow: "hidden"` style
++      // prop cannot clip the interactive glass stretch/bounce on iOS 26+.
++      self.clipsToBounds = NO;
++      _effectView.clipsToBounds = NO;
++    }
++  }
++#endif
+ }
+ 
+ @end
