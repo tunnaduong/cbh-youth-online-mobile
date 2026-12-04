@@ -23,7 +23,7 @@ import LiquidTabBar from "../../components/LiquidTabBar";
 import { markNotificationsSeen } from "../../services/api/Api";
 import AccountSwitcherModal from "../../components/AccountSwitcherModal";
 import { getNativeTabAvatarIcons } from "../../utils/nativeTabAvatar";
-import { NativeEventEmitter, NativeModules } from "react-native";
+import CbhTabBarLongPress from "../../../modules/cbh-tabbar-longpress";
 
 const ScreenWrapper = ({ children }) => {
   const { theme } = useTheme();
@@ -251,35 +251,52 @@ export default function MainScreens({ navigation: stackNavigation }) {
     stackNavigation.navigate("FeedbackScreen", { source: "home_long_press" });
   }, [stackNavigation]);
 
+  const lastProfileTapRef = useRef(0);
+
   const openAccountSwitcher = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setAccountSwitcherVisible(true);
   }, []);
 
-  // Native iOS 26+ tab bar long press listener from Swift native module
+  // Native iOS 26+ UITabBar long-press detector (modules/cbh-tabbar-longpress):
+  // attaches a simultaneous UILongPressGestureRecognizer to UITabBar so holding
+  // Home (index 0) opens Feedback and holding Profile/Avatar (index 4) opens
+  // Account Switcher without blocking taps or Liquid Glass drag-to-scrub.
+  // Safe no-op on older binaries via requireOptionalNativeModule.
   useEffect(() => {
-    if (Platform.OS !== "ios") return;
-    const { CBHTabBarLongPressManager } = NativeModules;
-    if (!CBHTabBarLongPressManager) return;
-
-    const eventEmitter = new NativeEventEmitter(CBHTabBarLongPressManager);
-    const subscription = eventEmitter.addListener("onTabBarLongPress", (event) => {
-      if (event?.routeName === "Home" || event?.index === 0) {
+    if (!isNativeIos26TabBar || !CbhTabBarLongPress?.addListener) return;
+    const subscription = CbhTabBarLongPress.addListener("onTabBarLongPress", (event) => {
+      if (event?.index === 0) {
         openFeedback();
-      } else if (event?.routeName === "Profile" || event?.index === 4) {
+      } else if (event?.index === 4) {
         openAccountSwitcher();
       }
     });
+    try {
+      CbhTabBarLongPress.attach?.();
+    } catch {}
 
     return () => {
-      subscription.remove();
+      subscription?.remove?.();
+      try {
+        CbhTabBarLongPress.detach?.();
+      } catch {}
     };
-  }, [openFeedback, openAccountSwitcher]);
+  }, [isNativeIos26TabBar, openFeedback, openAccountSwitcher]);
 
   const handleAndroidTabPress = (routeName) => {
     if (routeName === "Notifications") {
       setNotificationUnreadCount(0);
       markNotificationsSeen().catch(() => {});
+    }
+    if (routeName === "Profile") {
+      const now = Date.now();
+      if (now - lastProfileTapRef.current <= 350) {
+        lastProfileTapRef.current = 0;
+        openAccountSwitcher();
+        return;
+      }
+      lastProfileTapRef.current = now;
     }
     if (currentRoute === routeName) {
       TAB_RELOAD_TRIGGERS[routeName]?.();
@@ -486,6 +503,13 @@ export default function MainScreens({ navigation: stackNavigation }) {
             }}
             listeners={{
               tabPress: () => {
+                const now = Date.now();
+                if (now - lastProfileTapRef.current <= 350) {
+                  lastProfileTapRef.current = 0;
+                  openAccountSwitcher();
+                  return;
+                }
+                lastProfileTapRef.current = now;
                 if (currentRoute === "Profile") {
                   triggerProfileScrollOrReload();
                 }
