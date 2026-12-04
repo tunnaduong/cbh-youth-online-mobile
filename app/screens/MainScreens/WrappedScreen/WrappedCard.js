@@ -9,56 +9,58 @@ import { formatExactNumber, formatWrappedNumber } from "./wrappedUtils";
 
 const CYO_LOGO = require("../../../assets/logo.png");
 
-function GrainOverlay({ size, idSuffix }) {
+function GrainOverlay({ width, height, idSuffix }) {
   const dots = useMemo(
     () => [
-      { cx: 1.5, cy: 2.0, r: 0.7, o: 0.14 },
-      { cx: 5.2, cy: 1.4, r: 0.6, o: 0.1 },
-      { cx: 8.4, cy: 3.7, r: 0.8, o: 0.12 },
-      { cx: 3.1, cy: 6.5, r: 0.65, o: 0.14 },
-      { cx: 7.0, cy: 8.1, r: 0.75, o: 0.1 },
-      { cx: 10.6, cy: 6.2, r: 0.6, o: 0.13 },
-      { cx: 2.0, cy: 10.4, r: 0.7, o: 0.11 },
-      { cx: 9.2, cy: 10.8, r: 0.65, o: 0.12 },
+      { cx: 1.8, cy: 2.4, r: 0.55, o: 0.08 },
+      { cx: 6.4, cy: 1.7, r: 0.5, o: 0.06 },
+      { cx: 11.2, cy: 4.5, r: 0.65, o: 0.07 },
+      { cx: 15.8, cy: 2.9, r: 0.5, o: 0.05 },
+      { cx: 3.9, cy: 8.2, r: 0.6, o: 0.08 },
+      { cx: 9.5, cy: 10.1, r: 0.7, o: 0.06 },
+      { cx: 14.9, cy: 8.6, r: 0.55, o: 0.07 },
+      { cx: 2.3, cy: 14.6, r: 0.6, o: 0.06 },
+      { cx: 8.1, cy: 15.8, r: 0.55, o: 0.08 },
+      { cx: 13.7, cy: 14.1, r: 0.65, o: 0.05 },
     ],
     []
   );
 
   return (
     <Svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
       style={StyleSheet.absoluteFill}
       pointerEvents="none"
     >
       <Defs>
-        <Pattern id={`grain-${idSuffix}`} width="12" height="12" patternUnits="userSpaceOnUse">
+        <Pattern id={`grain-${idSuffix}`} width="18" height="18" patternUnits="userSpaceOnUse">
           {dots.map((d, i) => (
             <Circle key={i} cx={d.cx} cy={d.cy} r={d.r} fill="#FFFFFF" fillOpacity={d.o} />
           ))}
         </Pattern>
       </Defs>
-      <Rect x="0" y="0" width={size} height={size} fill={`url(#grain-${idSuffix})`} />
+      <Rect x="0" y="0" width={width} height={height} fill={`url(#grain-${idSuffix})`} />
     </Svg>
   );
 }
 
-function CardBackdrop({ theme, size, idSuffix }) {
+function CardBackdrop({ theme, width, height, idSuffix }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {theme === "intro" && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "#09090B" }]}>
-          <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+          <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
             <Defs>
-              <RadialGradient id={`intro-a-${idSuffix}`} cx="20%" cy="14%" r="65%">
+              <RadialGradient id={`intro-a-${idSuffix}`} cx="22%" cy="16%" r="60%">
                 <Stop offset="0%" stopColor="#486CFF" stopOpacity="0.82" />
-                <Stop offset="42%" stopColor="#10B981" stopOpacity="0.38" />
-                <Stop offset="70%" stopColor="#FACC15" stopOpacity="0.16" />
+                <Stop offset="40%" stopColor="#10B981" stopOpacity="0.38" />
+                <Stop offset="68%" stopColor="#FACC15" stopOpacity="0.16" />
                 <Stop offset="100%" stopColor="#09090B" stopOpacity="0" />
               </RadialGradient>
             </Defs>
-            <Rect x="0" y="0" width={size} height={size} fill={`url(#intro-a-${idSuffix})`} />
+            <Rect x="0" y="0" width={width} height={height} fill={`url(#intro-a-${idSuffix})`} />
           </Svg>
         </View>
       )}
@@ -108,9 +110,9 @@ function CardBackdrop({ theme, size, idSuffix }) {
       {theme === "summary" && (
         /* IMG_1716 theme: deep matte black with iridescent thermal ripple waves top-left */
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "#0B0B0D" }]}>
-          <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+          <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
             <Defs>
-              <RadialGradient id={`sum-glow-${idSuffix}`} cx="24%" cy="18%" r="64%">
+              <RadialGradient id={`sum-glow-${idSuffix}`} cx="26%" cy="22%" r="58%">
                 <Stop offset="0%" stopColor="#1D4ED8" stopOpacity="0.95" />
                 <Stop offset="26%" stopColor="#65A30D" stopOpacity="0.88" />
                 <Stop offset="42%" stopColor="#FBBF24" stopOpacity="0.92" />
@@ -119,22 +121,22 @@ function CardBackdrop({ theme, size, idSuffix }) {
                 <Stop offset="100%" stopColor="#0B0B0D" stopOpacity="0" />
               </RadialGradient>
             </Defs>
-            <Rect x="0" y="0" width={size} height={size} fill={`url(#sum-glow-${idSuffix})`} />
+            <Rect x="0" y="0" width={width} height={height} fill={`url(#sum-glow-${idSuffix})`} />
             <Circle
-              cx={size * 0.24}
-              cy={size * 0.18}
-              r={size * 0.48}
+              cx={width * 0.26}
+              cy={height * 0.22}
+              r={width * 0.56}
               stroke="#0B0B0D"
-              strokeWidth={size * 0.04}
+              strokeWidth={width * 0.042}
               strokeOpacity={0.38}
               fill="none"
             />
             <Circle
-              cx={size * 0.24}
-              cy={size * 0.18}
-              r={size * 0.34}
+              cx={width * 0.26}
+              cy={height * 0.22}
+              r={width * 0.4}
               stroke="#0B0B0D"
-              strokeWidth={size * 0.032}
+              strokeWidth={width * 0.034}
               strokeOpacity={0.32}
               fill="none"
             />
@@ -142,7 +144,7 @@ function CardBackdrop({ theme, size, idSuffix }) {
         </View>
       )}
 
-      <GrainOverlay size={size} idSuffix={idSuffix} />
+      <GrainOverlay width={width} height={height} idSuffix={idSuffix} />
     </View>
   );
 }
@@ -209,11 +211,13 @@ function AvatarCircle({ avatarUrl, initials, isCommunity, diameter }) {
   );
 }
 
-const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost }, ref) => {
+const WrappedCard = forwardRef(({ slide, width = 320, height, compact = false, onOpenPost }, ref) => {
   const { t } = useTranslation();
   if (!slide) return null;
 
-  const scale = size / 360;
+  const cardWidth = width;
+  const cardHeight = height || Math.round((cardWidth * 16) / 9);
+  const scale = cardWidth / 360;
   const s = (n) => Math.round(n * scale);
   const idSuffix = `${slide.id}-${compact ? "c" : "m"}`;
 
@@ -224,21 +228,21 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
       style={[
         styles.card,
         {
-          width: size,
-          height: size,
+          width: cardWidth,
+          height: cardHeight,
           borderRadius: compact ? 16 : 24,
         },
       ]}
     >
-      <CardBackdrop theme={slide.theme} size={size} idSuffix={idSuffix} />
+      <CardBackdrop theme={slide.theme} width={cardWidth} height={cardHeight} idSuffix={idSuffix} />
 
       <View
         style={[
           styles.content,
           {
             paddingHorizontal: s(compact ? 14 : 26),
-            paddingTop: s(compact ? 14 : 28),
-            paddingBottom: s(compact ? 32 : 52),
+            paddingTop: s(compact ? 18 : 42),
+            paddingBottom: s(compact ? 36 : 78),
           },
         ]}
       >
@@ -251,37 +255,37 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
               </Text>
             </View>
 
-            <View style={{ marginVertical: s(compact ? 8 : 16) }}>
+            <View style={{ marginVertical: s(compact ? 10 : 22) }}>
               <AvatarCircle
                 avatarUrl={slide.avatarUrl}
                 initials={slide.initials}
                 isCommunity={slide.isCommunity}
-                diameter={s(compact ? 56 : 92)}
+                diameter={s(compact ? 64 : 108)}
               />
             </View>
 
-            <Text style={[styles.yearDisplay, { fontSize: s(compact ? 30 : 52) }]}>
+            <Text style={[styles.yearDisplay, { fontSize: s(compact ? 32 : 58) }]}>
               {slide.yearText}
             </Text>
 
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[
                 styles.headlineText,
-                { fontSize: s(compact ? 13 : 20), marginTop: s(compact ? 4 : 8) },
+                { fontSize: s(compact ? 13 : 22), marginTop: s(compact ? 4 : 10) },
               ]}
             >
               {slide.headline}
             </Text>
             <Text
               numberOfLines={2}
-              style={[styles.subheadlineText, { fontSize: s(compact ? 10 : 13) }]}
+              style={[styles.subheadlineText, { fontSize: s(compact ? 10 : 14) }]}
             >
               {slide.subheadline}
             </Text>
 
             {slide.badgeText && !compact && (
-              <View style={styles.badgePill}>
+              <View style={[styles.badgePill, { marginTop: s(16) }]}>
                 <Ionicons name="sparkles" size={13} color="#A7F3D0" />
                 <Text style={styles.badgeText}>{slide.badgeText}</Text>
               </View>
@@ -293,24 +297,24 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
         {(slide.theme === "messages" || slide.theme === "interactions") && (
           <View style={styles.centerBlock}>
             {!compact && (
-              <Text style={[styles.eyebrowSimple, { fontSize: s(11), marginBottom: s(12) }]}>
+              <Text style={[styles.eyebrowSimple, { fontSize: s(11), marginBottom: s(20) }]}>
                 {slide.eyebrow}
               </Text>
             )}
 
-            <View style={{ gap: s(compact ? 8 : 18), alignItems: "center", width: "100%" }}>
+            <View style={{ gap: s(compact ? 12 : 30), alignItems: "center", width: "100%" }}>
               {(slide.stats || []).map((item, idx) => (
                 <View key={idx} style={styles.statRow}>
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    style={[styles.hugeNumber, { fontSize: s(compact ? 24 : 46) }]}
+                    style={[styles.hugeNumber, { fontSize: s(compact ? 24 : 52) }]}
                   >
                     {formatWrappedNumber(item.value)}
                   </Text>
                   <Text
                     numberOfLines={1}
-                    style={[styles.statLabel, { fontSize: s(compact ? 10 : 15) }]}
+                    style={[styles.statLabel, { fontSize: s(compact ? 10 : 16) }]}
                   >
                     {item.label}
                   </Text>
@@ -319,7 +323,7 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
             </View>
 
             {slide.footnote && !compact && (
-              <View style={styles.footnotePill}>
+              <View style={[styles.footnotePill, { marginTop: s(24) }]}>
                 <Text numberOfLines={2} style={styles.footnoteText}>
                   {slide.footnote}
                 </Text>
@@ -334,7 +338,7 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
             <Text
               style={[
                 styles.eyebrowSimple,
-                { color: "#A7F3D0", fontSize: s(compact ? 8 : 11), marginBottom: s(compact ? 6 : 10) },
+                { color: "#A7F3D0", fontSize: s(compact ? 8 : 11), marginBottom: s(compact ? 8 : 16) },
               ]}
             >
               {slide.eyebrow}
@@ -345,11 +349,11 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                 <Text
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  style={[styles.hugeNumber, { fontSize: s(compact ? 28 : 50) }]}
+                  style={[styles.hugeNumber, { fontSize: s(compact ? 28 : 56) }]}
                 >
                   {formatWrappedNumber(slide.post.views_count)}
                 </Text>
-                <Text style={[styles.statLabel, { fontSize: s(compact ? 10 : 15) }]}>
+                <Text style={[styles.statLabel, { fontSize: s(compact ? 10 : 16) }]}>
                   {t("wrapped.topPostViewsLabel", { defaultValue: "Lượt xem bài viết nổi bật nhất" })}
                 </Text>
 
@@ -357,15 +361,15 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                   style={[
                     styles.glassBox,
                     {
-                      marginTop: s(compact ? 8 : 16),
-                      padding: s(compact ? 8 : 14),
-                      borderRadius: compact ? 12 : 16,
+                      marginTop: s(compact ? 10 : 22),
+                      padding: s(compact ? 8 : 16),
+                      borderRadius: compact ? 12 : 18,
                     },
                   ]}
                 >
                   <Text
-                    numberOfLines={2}
-                    style={[styles.postTitle, { fontSize: s(compact ? 10 : 14) }]}
+                    numberOfLines={3}
+                    style={[styles.postTitle, { fontSize: s(compact ? 10 : 15) }]}
                   >
                     “{slide.post.title}”
                   </Text>
@@ -401,7 +405,12 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                           <Text style={styles.openPostBtnText}>
                             {t("wrapped.openPost", { defaultValue: "Đọc bài" })}
                           </Text>
-                          <Ionicons name="arrow-up-outline" size={12} color="#FFFFFF" style={{ transform: [{ rotate: "45deg" }] }} />
+                          <Ionicons
+                            name="arrow-up-outline"
+                            size={12}
+                            color="#FFFFFF"
+                            style={{ transform: [{ rotate: "45deg" }] }}
+                          />
                         </TouchableOpacity>
                       )}
                     </View>
@@ -413,10 +422,10 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                     activeOpacity={0.85}
                     disabled={!onOpenPost}
                     onPress={() => onOpenPost?.(slide.engagedPost.id)}
-                    style={styles.engagedChip}
+                    style={[styles.engagedChip, { marginTop: s(14) }]}
                   >
                     <Ionicons name="flame" size={13} color="#FCD34D" />
-                    <Text numberOfLines={1} style={styles.engagedChipText}>
+                    <Text numberOfLines={2} style={styles.engagedChipText}>
                       {t("wrapped.mostDiscussed", {
                         count: formatExactNumber(slide.engagedPost.comments_count),
                         title: slide.engagedPost.title,
@@ -429,13 +438,13 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                 )}
               </>
             ) : (
-              <View style={{ gap: s(compact ? 6 : 16), alignItems: "center", width: "100%" }}>
+              <View style={{ gap: s(compact ? 10 : 24), alignItems: "center", width: "100%" }}>
                 {(slide.fallbackStats || []).map((item, idx) => (
                   <View key={idx} style={styles.statRow}>
-                    <Text style={[styles.hugeNumber, { fontSize: s(compact ? 22 : 42) }]}>
+                    <Text style={[styles.hugeNumber, { fontSize: s(compact ? 22 : 46) }]}>
                       {formatWrappedNumber(item.value)}
                     </Text>
-                    <Text style={[styles.statLabel, { fontSize: s(compact ? 10 : 14) }]}>
+                    <Text style={[styles.statLabel, { fontSize: s(compact ? 10 : 15) }]}>
                       {item.label}
                     </Text>
                   </View>
@@ -458,14 +467,14 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
               numberOfLines={2}
               style={[
                 styles.personaTitle,
-                { fontSize: s(compact ? 14 : 23), marginTop: s(compact ? 6 : 10) },
+                { fontSize: s(compact ? 14 : 25), marginTop: s(compact ? 8 : 14) },
               ]}
             >
               {slide.persona?.title}
             </Text>
 
             {!compact && slide.persona?.subtitle && (
-              <Text numberOfLines={2} style={styles.personaSub}>
+              <Text numberOfLines={3} style={[styles.personaSub, { marginTop: s(8) }]}>
                 {slide.persona.subtitle}
               </Text>
             )}
@@ -473,7 +482,7 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
             <View
               style={[
                 styles.highlightGrid,
-                { marginTop: s(compact ? 8 : 16), gap: s(compact ? 6 : 10) },
+                { marginTop: s(compact ? 12 : 24), gap: s(compact ? 6 : 12) },
               ]}
             >
               {(slide.highlights || []).map((h, idx) => (
@@ -482,15 +491,15 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                   style={[
                     styles.highlightBox,
                     {
-                      padding: s(compact ? 6 : 11),
-                      borderRadius: compact ? 10 : 14,
+                      padding: s(compact ? 7 : 13),
+                      borderRadius: compact ? 10 : 16,
                     },
                   ]}
                 >
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    style={[styles.highlightValue, { fontSize: s(compact ? 11 : 17) }]}
+                    style={[styles.highlightValue, { fontSize: s(compact ? 11 : 18) }]}
                   >
                     {h.valueText}
                   </Text>
@@ -505,8 +514,8 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
             </View>
 
             {slide.partner && !compact && (
-              <View style={styles.footnotePill}>
-                <Text numberOfLines={1} style={styles.footnoteText}>
+              <View style={[styles.footnotePill, { marginTop: s(18) }]}>
+                <Text numberOfLines={2} style={styles.footnoteText}>
                   {t("wrapped.chatBuddy", {
                     name: slide.partner.profile_name,
                     count: formatExactNumber(slide.partner.messages_count),
@@ -520,15 +529,15 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
           </View>
         )}
 
-        {/* Summary slide (EXACT IMG_1716 layout) */}
+        {/* Summary slide (EXACT IMG_1716 layout in 9:16) */}
         {slide.theme === "summary" && (
           <View style={styles.centerBlock}>
-            <View style={{ marginBottom: s(compact ? 10 : 18) }}>
+            <View style={{ marginBottom: s(compact ? 14 : 28) }}>
               <AvatarCircle
                 avatarUrl={slide.avatarUrl}
                 initials={slide.initials}
                 isCommunity={slide.isCommunity}
-                diameter={s(compact ? 64 : 132)}
+                diameter={s(compact ? 72 : 152)}
               />
             </View>
 
@@ -538,13 +547,13 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    style={[styles.hugeNumber, { fontSize: s(compact ? 20 : 38) }]}
+                    style={[styles.hugeNumber, { fontSize: s(compact ? 21 : 42) }]}
                   >
                     {formatWrappedNumber(item.value)}
                   </Text>
                   <Text
                     numberOfLines={1}
-                    style={[styles.statLabel, { fontSize: s(compact ? 10 : 14) }]}
+                    style={[styles.statLabel, { fontSize: s(compact ? 10 : 15) }]}
                   >
                     {item.label}
                   </Text>
@@ -553,17 +562,17 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
             </View>
 
             {slide.bottomStat && (
-              <View style={{ marginTop: s(compact ? 10 : 20), alignItems: "center" }}>
+              <View style={{ marginTop: s(compact ? 14 : 30), alignItems: "center" }}>
                 <Text
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  style={[styles.hugeNumber, { fontSize: s(compact ? 22 : 42) }]}
+                  style={[styles.hugeNumber, { fontSize: s(compact ? 24 : 48) }]}
                 >
                   {`${formatExactNumber(slide.bottomStat.value)} ${slide.bottomStat.unit}`}
                 </Text>
                 <Text
                   numberOfLines={1}
-                  style={[styles.statLabel, { fontSize: s(compact ? 10 : 14), marginTop: 2 }]}
+                  style={[styles.statLabel, { fontSize: s(compact ? 10 : 15), marginTop: 4 }]}
                 >
                   {slide.bottomStat.label}
                 </Text>
@@ -579,23 +588,23 @@ const WrappedCard = forwardRef(({ slide, size = 340, compact = false, onOpenPost
         style={[
           styles.brandingRow,
           {
-            paddingHorizontal: s(compact ? 12 : 20),
-            paddingBottom: s(compact ? 10 : 18),
+            paddingHorizontal: s(compact ? 12 : 22),
+            paddingBottom: s(compact ? 10 : 22),
           },
         ]}
       >
         <RNImage
           source={CYO_LOGO}
           style={{
-            width: s(compact ? 20 : 34),
-            height: s(compact ? 20 : 34),
+            width: s(compact ? 20 : 36),
+            height: s(compact ? 20 : 36),
             tintColor: "#FFFFFF",
             opacity: 0.9,
           }}
           resizeMode="contain"
         />
         <Text style={[styles.brandingUrl, { fontSize: s(compact ? 9 : 13) }]}>
-          chuyenbienhoa.com/wrapped
+          cbh.onl/wrapped
         </Text>
       </View>
     </View>
@@ -663,7 +672,7 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "900",
     letterSpacing: -1,
-    lineHeight: 56,
+    lineHeight: 62,
   },
   headlineText: {
     color: "#FFFFFF",
@@ -676,7 +685,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   badgePill: {
-    marginTop: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -709,17 +717,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   footnotePill: {
-    marginTop: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "rgba(0,0,0,0.3)",
+    backgroundColor: "rgba(0,0,0,0.34)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.14)",
     maxWidth: "94%",
   },
   footnoteText: {
-    color: "rgba(255,255,255,0.84)",
+    color: "rgba(255,255,255,0.86)",
     fontSize: 11,
     fontWeight: "500",
     textAlign: "center",
@@ -733,10 +740,10 @@ const styles = StyleSheet.create({
   postTitle: {
     color: "#FFFFFF",
     fontWeight: "700",
-    lineHeight: 19,
+    lineHeight: 20,
   },
   postMetaRow: {
-    marginTop: 10,
+    marginTop: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -779,12 +786,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   engagedChip: {
-    marginTop: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 999,
     backgroundColor: "rgba(255,255,255,0.1)",
     borderWidth: 1,
@@ -807,7 +813,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     textAlign: "center",
-    marginTop: 6,
     paddingHorizontal: 8,
   },
   highlightGrid: {

@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Defs, RadialGradient, Stop, Rect } from "react-native-svg";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
 import * as MediaLibrary from "expo-media-library";
@@ -25,7 +26,7 @@ import WrappedCard from "./WrappedCard";
 import { buildWrappedSlides, SLIDE_GLOW_COLORS } from "./wrappedUtils";
 
 const STORY_DURATION_MS = 7000;
-const WRAPPED_WEB_URL = "https://www.chuyenbienhoa.com/wrapped";
+const WRAPPED_WEB_URL = "https://cbh.onl/wrapped";
 
 export default function WrappedScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -47,14 +48,25 @@ export default function WrappedScreen({ navigation }) {
   const abortControllerRef = useRef(null);
   const hasAutoPickedMode = useRef(false);
 
-  const cardSize = useMemo(() => {
-    const maxW = Math.min(screenWidth - 28, 460);
-    const maxH = screenHeight - insets.top - insets.bottom - 230;
-    return Math.max(260, Math.min(maxW, maxH > 260 ? maxH : maxW));
+  const { cardWidth, cardHeight, controlsWidth } = useMemo(() => {
+    const availW = Math.min(screenWidth - 28, 420);
+    const availH = Math.max(360, screenHeight - insets.top - insets.bottom - 184);
+    const w = Math.floor(Math.min(availW, (availH * 9) / 16));
+    const clampedW = Math.max(210, w);
+    const clampedH = Math.round((clampedW * 16) / 9);
+    return {
+      cardWidth: clampedW,
+      cardHeight: clampedH,
+      controlsWidth: Math.max(clampedW, Math.min(screenWidth - 28, 380)),
+    };
   }, [screenWidth, screenHeight, insets.top, insets.bottom]);
 
-  const gridCardSize = useMemo(() => {
-    return Math.floor((Math.min(screenWidth, 540) - 44) / 2);
+  const { gridCardWidth, gridCardHeight } = useMemo(() => {
+    const gw = Math.floor((Math.min(screenWidth, 540) - 44) / 2);
+    return {
+      gridCardWidth: gw,
+      gridCardHeight: Math.round((gw * 16) / 9),
+    };
   }, [screenWidth]);
 
   const loadWrapped = useCallback(async () => {
@@ -155,7 +167,7 @@ export default function WrappedScreen({ navigation }) {
       quality: 1,
       result: "tmpfile",
       width: 1080,
-      height: 1080,
+      height: 1920,
     });
   };
 
@@ -265,7 +277,7 @@ export default function WrappedScreen({ navigation }) {
       Toast.show({
         type: "success",
         text1: t("wrapped.linkCopied", {
-          defaultValue: "Đã sao chép liên kết chuyenbienhoa.com/wrapped",
+          defaultValue: "Đã sao chép liên kết cbh.onl/wrapped",
         }),
       });
     } catch {
@@ -287,6 +299,7 @@ export default function WrappedScreen({ navigation }) {
     : "#2563EB";
 
   const hasPersonal = Boolean(data?.authenticated && data?.personal);
+  const glowHeight = Math.round(screenHeight * 0.55);
 
   return (
     <View
@@ -295,11 +308,22 @@ export default function WrappedScreen({ navigation }) {
         { paddingTop: insets.top + 8, paddingBottom: Math.max(insets.bottom, 12) },
       ]}
     >
-      {/* Subtle Ambient Background Glow */}
+      {/* Smooth Radial Ambient Background Glow (no hard edges) */}
       <View
         pointerEvents="none"
-        style={[styles.ambientGlow, { backgroundColor: glowColor }]}
-      />
+        style={[styles.ambientGlowWrap, { width: screenWidth, height: glowHeight }]}
+      >
+        <Svg width={screenWidth} height={glowHeight}>
+          <Defs>
+            <RadialGradient id="screen-ambient-glow" cx="50%" cy="18%" r="72%">
+              <Stop offset="0%" stopColor={glowColor} stopOpacity="0.28" />
+              <Stop offset="55%" stopColor={glowColor} stopOpacity="0.1" />
+              <Stop offset="100%" stopColor="#07070A" stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width={screenWidth} height={glowHeight} fill="url(#screen-ambient-glow)" />
+        </Svg>
+      </View>
 
       {/* Top Header */}
       <View style={styles.headerRow}>
@@ -399,7 +423,7 @@ export default function WrappedScreen({ navigation }) {
                   setViewMode("story");
                 }}
               >
-                <WrappedCard slide={s} size={gridCardSize} compact />
+                <WrappedCard slide={s} width={gridCardWidth} height={gridCardHeight} compact />
               </TouchableOpacity>
             ))}
           </View>
@@ -407,7 +431,7 @@ export default function WrappedScreen({ navigation }) {
       ) : (
         <View style={styles.storyStage}>
           {mode === "personal" && data?.personal && !data.personal.has_activity && (
-            <View style={styles.noticeBar}>
+            <View style={[styles.noticeBar, { maxWidth: controlsWidth }]}>
               <Text numberOfLines={1} style={styles.noticeText}>
                 {t("wrapped.noActivityNote", {
                   defaultValue: "Bạn chưa có nhiều hoạt động năm 2026.",
@@ -422,7 +446,7 @@ export default function WrappedScreen({ navigation }) {
           )}
 
           {/* Story Progress Segments */}
-          <View style={[styles.progressRow, { width: cardSize }]}>
+          <View style={[styles.progressRow, { width: controlsWidth }]}>
             {slides.map((s, idx) => (
               <TouchableOpacity
                 key={s.id}
@@ -451,16 +475,17 @@ export default function WrappedScreen({ navigation }) {
             </TouchableOpacity>
           </View>
 
-          {/* 1:1 Poster Card Stage (captured cleanly by captureRef) */}
-          <View style={{ width: cardSize, height: cardSize, position: "relative" }}>
+          {/* 9:16 Poster Card Stage (captured cleanly at 1080x1920 by captureRef) */}
+          <View style={{ width: cardWidth, height: cardHeight, position: "relative" }}>
             <WrappedCard
               ref={cardRef}
               slide={activeSlide}
-              size={cardSize}
+              width={cardWidth}
+              height={cardHeight}
               onOpenPost={handleOpenPost}
             />
 
-            {/* Left/Right Tap Zones (leave bottom & center post card interactive) */}
+            {/* Left/Right Tap Zones (leave center post card interactive) */}
             <TouchableOpacity
               activeOpacity={1}
               onPress={goPrev}
@@ -476,7 +501,7 @@ export default function WrappedScreen({ navigation }) {
           </View>
 
           {/* Bottom Share / Save Action Bar */}
-          <View style={[styles.actionsWrap, { width: cardSize }]}>
+          <View style={[styles.actionsWrap, { width: controlsWidth }]}>
             <TouchableOpacity
               activeOpacity={0.9}
               onPress={handleShareScreenshot}
@@ -523,7 +548,7 @@ export default function WrappedScreen({ navigation }) {
 
           <Text style={styles.hintText}>
             {t("wrapped.tapHint", {
-              defaultValue: "Chạm hai bên thẻ để chuyển • Chia sẻ trực tiếp ảnh 1080×1080",
+              defaultValue: "Chạm hai bên thẻ để chuyển • Chia sẻ trực tiếp ảnh 9:16 (1080×1920)",
             })}
           </Text>
         </View>
@@ -539,13 +564,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 14,
   },
-  ambientGlow: {
+  ambientGlowWrap: {
     position: "absolute",
-    top: -120,
-    width: 380,
-    height: 380,
-    borderRadius: 190,
-    opacity: 0.22,
+    top: 0,
+    left: 0,
   },
   headerRow: {
     width: "100%",
@@ -553,7 +575,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    marginBottom: 8,
   },
   circleBtn: {
     width: 38,
@@ -656,7 +678,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     marginBottom: 8,
-    maxWidth: 460,
     width: "100%",
   },
   noticeText: {
@@ -700,14 +721,14 @@ const styles = StyleSheet.create({
   tapZoneLeft: {
     position: "absolute",
     top: 0,
-    bottom: 96,
+    bottom: 110,
     left: 0,
     width: "28%",
   },
   tapZoneRight: {
     position: "absolute",
     top: 0,
-    bottom: 96,
+    bottom: 110,
     right: 0,
     width: "28%",
   },
@@ -715,7 +736,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: 16,
+    marginTop: 14,
   },
   primaryShareBtn: {
     flex: 1,
@@ -761,7 +782,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   hintText: {
-    marginTop: 10,
+    marginTop: 8,
     color: "rgba(255,255,255,0.5)",
     fontSize: 11,
     textAlign: "center",
