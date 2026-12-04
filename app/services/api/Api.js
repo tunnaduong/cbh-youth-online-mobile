@@ -1143,3 +1143,8 @@ export const getAds = (placement, config = {}) => {
 export const trackAd = (id, type) => {
   return Api.postRequest(`/v1.0/ads/${id}/track`, { type });
 };
+
+// CBH Wrapped annual stats
+export const getWrappedStats = (year = 2026, config = {}) => {
+  return Api.getRequest(`/v1.0/wrapped?year=${encodeURIComponent(year)}`, config);
+};

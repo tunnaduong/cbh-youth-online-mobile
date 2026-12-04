@@ -62,6 +62,7 @@ import ProfileDetailScreen from "./app/screens/MainScreens/ProfileDetailScreen";
 import ReportNavigator from "./app/screens/MainScreens/ReportScreen/ReportNavigator";
 import FeedbackScreen from "./app/screens/MainScreens/FeedbackScreen";
 import ConfessionScreen from "./app/screens/MainScreens/ConfessionScreen";
+import WrappedScreen from "./app/screens/MainScreens/WrappedScreen";
 import SettingsScreen from "./app/screens/MainScreens/SettingsScreen";
 import AppUpdatesScreen from "./app/screens/MainScreens/SettingsScreen/AppUpdatesScreen";
 import AboutScreen from "./app/screens/MainScreens/SettingsScreen/AboutScreen";
@@ -327,6 +328,9 @@ const parseDeepLink = (url) => {
       if (host === "explore" || pathSegment === "explore") {
         return { screen: "ExploreScreen", params: {} };
       }
+      if (host === "wrapped" || pathSegment === "wrapped") {
+        return { screen: "WrappedScreen", params: {} };
+      }
       if (host === "notifications" || pathSegment === "notifications") {
         return { screen: "MainScreens", params: { screen: "Notifications" } };
       }
@@ -362,6 +366,9 @@ const parseDeepLink = (url) => {
       if (pathSegment.startsWith("open/quiz/")) {
         const quizSetId = pathSegment.slice(10).split("?")[0];
         if (quizSetId) return { screen: "QuizScreen", params: { sharedQuizId: quizSetId } };
+      }
+      if (pathSegment === "wrapped" || pathSegment.startsWith("wrapped?")) {
+        return { screen: "WrappedScreen", params: {} };
       }
       if (pathSegment.startsWith("open/game/")) {
         const slug = pathSegment.slice(10).split("?")[0];
@@ -958,6 +965,13 @@ const App = ({ skipSplash = false }) => {
               <Stack.Screen
                 name="ConfessionScreen"
                 component={ConfessionScreen}
+                options={{
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="WrappedScreen"
+                component={WrappedScreen}
                 options={{
                   headerShown: false,
                 }}

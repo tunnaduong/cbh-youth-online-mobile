@@ -241,6 +241,15 @@ const Sidebar = ({
         onPress: () => navigation.navigate("MainScreens", { screen: "Explore" }),
       },
       {
+        id: "wrapped",
+        icon: "sparkles",
+        title: t("sidebar.wrapped", "Wrapped 2026"),
+        subtitle: t("sidebar.wrappedSubtitle", "Nhìn lại 2026"),
+        color: "#6366F1",
+        bg: isDarkMode ? "rgba(99, 102, 241, 0.18)" : "#EEF2FF",
+        onPress: () => navigation.navigate("WrappedScreen"),
+      },
+      {
         id: "confession",
         icon: "mail",
         title: t("sidebar.confession", "Confession"),

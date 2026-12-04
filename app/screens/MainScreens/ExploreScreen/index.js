@@ -21,6 +21,21 @@ const CARD_GAP = 8;
 
 const FEATURE_CARDS = [
   {
+    id: "wrapped",
+    titleKey: "exploreScreen.wrapped",
+    descKey: "exploreScreen.wrappedDesc",
+    defaultTitle: "Wrapped 2026",
+    defaultDesc: "Nhìn lại một năm cùng Chuyên Biên Hòa Online",
+    icon: "sparkles",
+    watermarkIcon: "sparkles-outline",
+    color: "#6366F1",
+    lightBg: "#EEF2FF",
+    lightBorder: "#E0E7FF",
+    darkBg: "#1A1B3A",
+    darkBorder: "#2E3168",
+    route: "WrappedScreen",
+  },
+  {
     id: "confession",
     titleKey: "exploreScreen.confession",
     descKey: "exploreScreen.confessionDesc",

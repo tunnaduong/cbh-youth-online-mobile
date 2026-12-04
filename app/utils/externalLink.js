@@ -174,7 +174,7 @@ const RESERVED_ROOT_PATHS = new Set([
   "group", "guide", "help", "images", "invite", "jobs", "link", "login", "lookup",
   "my-archives", "open", "password", "policy", "post", "register", "saved",
   "search", "settings", "shop", "sitemap.xml", "story", "storage",
-  "unsubscribe", "users", "wallet", "youth-news", "favicon.ico", "robots.txt",
+  "unsubscribe", "users", "wallet", "wrapped", "youth-news", "favicon.ico", "robots.txt",
 ]);
 
 const USERNAME_REGEX = /^[\w.-]{3,30}$/;
@@ -206,6 +206,9 @@ export function resolveInAppRoute(url) {
   if (segments.length === 0) return null;
 
   const firstLower = segments[0].toLowerCase();
+  if (segments.length === 1 && firstLower === "wrapped") {
+    return { type: "wrapped", screen: "WrappedScreen", params: {} };
+  }
   if (
     segments.length === 1 &&
     (firstLower === "confession" || firstLower === "cfs" || firstLower === "confessions")
