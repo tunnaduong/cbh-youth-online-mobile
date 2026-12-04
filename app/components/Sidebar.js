@@ -155,12 +155,17 @@ const Sidebar = ({
 }) => {
   const { signOut, username, profileName, userInfo } = useContext(AuthContext);
   const ownTheme = useOwnProfileTheme(username, isTab || !!isOpen);
-  const { theme, isDarkMode } = useTheme();
+  const { theme, isDarkMode, liquidGlassEnabled } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
-  const isCustomTabBar = true;
+  const isCustomTabBar = !(
+    Platform.OS === "ios" &&
+    !Platform.isPad &&
+    parseInt(String(Platform.Version), 10) >= 26 &&
+    liquidGlassEnabled
+  );
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollViewRef = useRef(null);

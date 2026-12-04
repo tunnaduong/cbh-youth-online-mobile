@@ -18,10 +18,11 @@ import { AuthContext } from "../../contexts/AuthContext";
 import { useUnreadCountsContext } from "../../contexts/UnreadCountsContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
-import { AndroidGlassBackdrop } from "../../components/GlassModules";
+import { AndroidGlassBackdrop, isIOS26Glass } from "../../components/GlassModules";
 import LiquidTabBar from "../../components/LiquidTabBar";
 import { markNotificationsSeen } from "../../services/api/Api";
 import AccountSwitcherModal from "../../components/AccountSwitcherModal";
+import { getNativeTabAvatarIcons } from "../../utils/nativeTabAvatar";
 import { NativeEventEmitter, NativeModules } from "react-native";
 
 const ScreenWrapper = ({ children }) => {
@@ -137,6 +138,12 @@ const tabIcon = (sfFilled, sfOutline, materialName) => ({ focused }) =>
     android: { type: "materialSymbol", name: materialName },
   });
 
+const HOME_TAB_ICON = tabIcon("house.fill", "house", "home");
+const EXPLORE_TAB_ICON = tabIcon("safari.fill", "safari", "explore");
+const CHAT_TAB_ICON = tabIcon("bubble.left.fill", "bubble.left", "chat_bubble");
+const NOTIFICATIONS_TAB_ICON = tabIcon("bell.fill", "bell", "notifications");
+const FALLBACK_PROFILE_TAB_ICON = tabIcon("person.crop.circle.fill", "person.crop.circle", "person");
+
 // Defined outside MainScreens so its identity is stable across re-renders.
 // Re-mounting it would remount the entire Tab.Navigator, causing tab-switch lag.
 // react-native-liquid-glassmorphism needs no ancestor provider (each
@@ -145,20 +152,15 @@ const TabWrapper = ({ children }) => children;
 
 export default function MainScreens({ navigation: stackNavigation }) {
   const insets = useSafeAreaInsets();
-  // iOS 26+ keeps react-navigation's native system tab bar (real native
-  // UIGlassEffect with the OS's own scroll-collapse behavior, which
-  // react-native-liquid-glassmorphism has no equivalent for). Android and
-  // iOS < 26 use this app's own custom pill-style bar instead. iPad is
-  // excluded from the native-tab-bar path regardless of OS version - on
-  // iPadOS's regular-width size class, the system tab bar renders as a
-  // plain top bar instead of the floating bottom pill it uses on iPhone
-  // (react-navigation/UIKit's own adaptive behavior for wide layouts), so
-  // iPad always gets this app's own bar to keep it floating at the bottom
-  // like Android and iPhone.
-  // CustomTabBar (built with LiquidGlassView pill) is used on Android, iPad,
-  // and iOS to guarantee long-press events (Home -> Report, Profile -> Account Switcher)
-  // and maintain a consistent liquid glass UI across all platforms.
-  const isCustomTabBar = true;
+  const { theme, isDarkMode, liquidGlassEnabled } = useTheme();
+  // On iPhone running iOS 26+ with Liquid Glass enabled, use Apple's real native
+  // UITabBar via @react-navigation/bottom-tabs + react-native-screens — the exact
+  // same native Liquid Glass bar used by Threads (zero-blur chromatic magnifying
+  // loupe, adaptive dark resting capsule, scroll-down minimize, and circular
+  // avatar icon). Android, iPad (where UIKit moves the system tab bar to the top),
+  // iOS < 26, and Liquid-Glass-off mode keep CustomTabBar (LiquidTabBar).
+  const isNativeIos26TabBar = isIOS26Glass && !Platform.isPad && liquidGlassEnabled;
+  const isCustomTabBar = !isNativeIos26TabBar;
   const [currentRoute, setCurrentRoute] = useState("Home");
 
   // Opens the forum screen from the HomeScreen top-left button
@@ -170,13 +172,36 @@ export default function MainScreens({ navigation: stackNavigation }) {
   const { username, userInfo, getAvatarUrl } = useContext(AuthContext);
   const [accountSwitcherVisible, setAccountSwitcherVisible] = useState(false);
   const avatarUrl = username && getAvatarUrl ? getAvatarUrl(username) : null;
+  const [nativeAvatarIcons, setNativeAvatarIcons] = useState(null);
   const homeScreenScrollTriggerRef = useRef(null);
   const exploreScrollTriggerRef = useRef(null);
   const chatScrollTriggerRef = useRef(null);
   const notificationScrollTriggerRef = useRef(null);
   const profileScrollTriggerRef = useRef(null);
-  const { theme, isDarkMode, hideTabLabels } = useTheme();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    if (!isNativeIos26TabBar || !avatarUrl) {
+      setNativeAvatarIcons(null);
+      return;
+    }
+    let cancelled = false;
+    getNativeTabAvatarIcons(avatarUrl, isDarkMode).then((icons) => {
+      if (!cancelled) setNativeAvatarIcons(icons);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNativeIos26TabBar, avatarUrl, isDarkMode]);
+
+  const profileTabIcon = useMemo(() => {
+    if (!nativeAvatarIcons) return FALLBACK_PROFILE_TAB_ICON;
+    return ({ focused }) => ({
+      type: "image",
+      source: focused ? nativeAvatarIcons.selected : nativeAvatarIcons.normal,
+      tinted: false,
+    });
+  }, [nativeAvatarIcons]);
 
   const triggerHomeScrollOrReload = () => {
     if (homeScreenScrollTriggerRef.current) {
@@ -332,22 +357,20 @@ export default function MainScreens({ navigation: stackNavigation }) {
       <TabWrapper>
       <View style={{ flex: 1, backgroundColor: theme.background }}>
         <Tab.Navigator
-          // The custom tab bar chrome (Android, and iOS < 26) is rendered
-          // separately below as CustomTabBar, a plain sibling in this same
-          // return - not through this render prop. iOS 26+ leaves tabBar
-          // undefined so react-navigation renders its own native system tab
-          // bar (real UIGlassEffect + native scroll-collapse).
+          // The custom tab bar chrome (Android, iPad, iOS < 26, or Liquid Glass off)
+          // is rendered separately below as CustomTabBar. iPhone iOS 26+ with Liquid
+          // Glass enabled leaves tabBar undefined so react-navigation renders Apple's
+          // real native UITabBar (Threads-style Liquid Glass loupe + scroll-collapse).
           tabBar={isCustomTabBar ? () => null : undefined}
           screenOptions={{
             lazy: true,
             unmountOnBlur: false,
-            tabBarShowLabel: !hideTabLabels,
-            tabBarActiveTintColor: theme.primary,
+            tabBarActiveTintColor: isDarkMode ? "#FFFFFF" : "#000000",
             tabBarInactiveTintColor: isDarkMode ? "#EBEBF5" : "#1C1C1E",
-            // iOS 15+ native tab bar minimize: shrinks the bar when scrolling
+            // iOS 26+ native tab bar minimize: shrinks the bar when scrolling
             // down and expands on scroll up (Threads-style), driven natively
             // by each screen's scroll view.
-            tabBarMinimizeBehavior: 'onScrollDown',
+            tabBarMinimizeBehavior: "onScrollDown",
             headerShadowVisible: false,
             headerTitleAlign: "center",
             headerTitleContainerStyle: {
@@ -369,9 +392,11 @@ export default function MainScreens({ navigation: stackNavigation }) {
           <Tab.Screen
             name="Home"
             options={{
-              title: t('navigation.home'),
+              title: t("navigation.home"),
+              tabBarLabel: "",
+              tabBarAccessibilityLabel: t("navigation.home"),
               headerShown: false,
-              tabBarIcon: tabIcon("house.fill", "house", "home"),
+              tabBarIcon: HOME_TAB_ICON,
             }}
             listeners={{
               tabPress: () => {
@@ -389,9 +414,11 @@ export default function MainScreens({ navigation: stackNavigation }) {
           <Tab.Screen
             name="Explore"
             options={{
-              title: t('navigation.explore', 'Khám phá'),
+              title: t("navigation.explore", "Khám phá"),
+              tabBarLabel: "",
+              tabBarAccessibilityLabel: t("navigation.explore", "Khám phá"),
               headerShown: false,
-              tabBarIcon: tabIcon("safari.fill", "safari", "explore"),
+              tabBarIcon: EXPLORE_TAB_ICON,
             }}
             listeners={{
               tabPress: () => {
@@ -407,9 +434,11 @@ export default function MainScreens({ navigation: stackNavigation }) {
           <Tab.Screen
             name="Chat"
             options={{
-              title: t('navigation.chat'),
+              title: t("navigation.chat"),
+              tabBarLabel: "",
+              tabBarAccessibilityLabel: t("navigation.chat"),
               headerShown: false,
-              tabBarIcon: tabIcon("bubble.left.fill", "bubble.left", "chat_bubble"),
+              tabBarIcon: CHAT_TAB_ICON,
               tabBarBadge: chatUnreadCount > 0 ? chatUnreadCount : undefined,
             }}
             listeners={{
@@ -426,9 +455,11 @@ export default function MainScreens({ navigation: stackNavigation }) {
           <Tab.Screen
             name="Notifications"
             options={{
-              title: t('navigation.notifications'),
+              title: t("navigation.notifications"),
+              tabBarLabel: "",
+              tabBarAccessibilityLabel: t("navigation.notifications"),
               headerShown: false,
-              tabBarIcon: tabIcon("bell.fill", "bell", "notifications"),
+              tabBarIcon: NOTIFICATIONS_TAB_ICON,
               tabBarBadge: notificationUnreadCount > 0 ? notificationUnreadCount : undefined,
             }}
             listeners={{
@@ -447,9 +478,11 @@ export default function MainScreens({ navigation: stackNavigation }) {
           <Tab.Screen
             name="Profile"
             options={{
-              title: t('navigation.profile'),
+              title: t("navigation.profile"),
+              tabBarLabel: "",
+              tabBarAccessibilityLabel: t("navigation.profile"),
               headerShown: false,
-              tabBarIcon: tabIcon("person.crop.circle.fill", "person.crop.circle", "person"),
+              tabBarIcon: profileTabIcon,
             }}
             listeners={{
               tabPress: () => {
