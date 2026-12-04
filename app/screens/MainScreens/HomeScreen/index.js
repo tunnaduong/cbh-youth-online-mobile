@@ -2690,6 +2690,7 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
                     <UserNameRow
                       name={user.name}
                       theme={user.profileTheme}
+                      maxLines={2}
                       containerStyle={{ padding: 6 }}
                       style={{
                         fontSize: 12.5,
@@ -3746,7 +3747,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 56,
+    minHeight: 68,
     justifyContent: "flex-end",
   },
   replyBar: {

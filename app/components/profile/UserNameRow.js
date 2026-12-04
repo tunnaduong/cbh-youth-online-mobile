@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import StyledName from "./StyledName";
+import StyledName, { splitGraphemes } from "./StyledName";
 import NameIcon from "./NameIcon";
 import Verified from "../../assets/Verified";
+import { getNameIcon, getNameIconTier } from "../../utils/profileTheme";
 
 /**
  * One line holding a user's name and everything that belongs right after it:
@@ -106,18 +107,23 @@ const WrappedName = ({
 }) => {
   const full = name ?? "";
   const [shown, setShown] = useState(full);
-  useEffect(() => setShown(full), [full]);
+  useEffect(() => setShown(full), [full, maxLines, theme?.name_font]);
 
   const onTextLayout = (e) => {
     const lines = e.nativeEvent.lines || [];
     if (lines.length <= maxLines) return;
     const base = shown.endsWith("…") ? shown.slice(0, -1) : shown;
+    const chars = splitGraphemes(base);
+    if (chars.length <= 1) return;
     // Drop roughly what spills past the last allowed line, at least a char.
     const overflow = lines.slice(maxLines).reduce((n, l) => n + (l.text?.length || 0), 0);
-    const cut = Math.max(1, Math.min(overflow, base.length - 1));
-    const next = Array.from(base).slice(0, -cut).join("").trimEnd();
+    const cut = Math.max(1, Math.min(overflow, chars.length - 1));
+    const next = chars.slice(0, -cut).join("").trimEnd();
     if (next.length > 0) setShown(next + "…");
   };
+
+  // Nested <Text> (emoji or tier icon) ignores marginLeft inside a parent <Text>.
+  const needsIconSpace = showIcon && Boolean(getNameIcon(theme) || getNameIconTier(theme, tier));
 
   return (
     <View style={containerStyle}>
@@ -125,6 +131,7 @@ const WrappedName = ({
         <StyledName theme={theme} variant="compact" style={style} {...rest}>
           {shown}
         </StyledName>
+        {needsIconSpace ? " " : null}
         {showIcon && <NameIcon theme={theme} tier={tier} role={role} size={fontSize} boxedBadge />}
         {verified && (
           <>
