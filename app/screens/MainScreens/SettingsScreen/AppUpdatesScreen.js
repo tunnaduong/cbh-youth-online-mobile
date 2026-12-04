@@ -202,7 +202,7 @@ export default function AppUpdatesScreen({ navigation }) {
   };
 
   const handleRollback = () => {
-    if (!otaRollbackEnabled) return;
+    if (!otaRollbackEnabled || isRollingBack) return;
     Alert.alert(
       t("about.rollbackConfirmTitle", "Quay về bản cài gốc?"),
       t("about.rollbackConfirmMessage", "Ứng dụng sẽ xóa bản cập nhật OTA và khởi động lại với bản cài gốc (Embedded). Bạn có thể cập nhật lại bất cứ lúc nào."),
@@ -213,9 +213,13 @@ export default function AppUpdatesScreen({ navigation }) {
           style: "destructive",
           onPress: async () => {
             setIsRollingBack(true);
-            const result = await rollbackOtaToEmbedded();
-            setIsRollingBack(false);
-            if (result.status === "rolled_back") {
+            let result;
+            try {
+              result = await rollbackOtaToEmbedded();
+            } finally {
+              setIsRollingBack(false);
+            }
+            if (result?.status === "rolled_back") {
               Toast.show({
                 type: "success",
                 text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
@@ -226,11 +230,14 @@ export default function AppUpdatesScreen({ navigation }) {
                 if (!reloadRes?.reloaded) {
                   Alert.alert(
                     t("about.updatesTitle", "Cập nhật ứng dụng"),
-                    t("ota.updateCompleteMessage", "Cập nhật hoàn tất! Vui lòng khởi động lại ứng dụng để tiếp tục.")
+                    t(
+                      "about.rollbackManualRestart",
+                      "Đã khôi phục về bản cài gốc! Vui lòng đóng hoàn toàn ứng dụng và mở lại để hoàn tất."
+                    )
                   );
                 }
               }, 800);
-            } else if (result.status === "already_embedded") {
+            } else if (result?.status === "already_embedded") {
               Toast.show({
                 type: "info",
                 text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
@@ -240,7 +247,7 @@ export default function AppUpdatesScreen({ navigation }) {
               Toast.show({
                 type: "error",
                 text1: t("about.updatesTitle", "Cập nhật ứng dụng"),
-                text2: result.error || t("about.rollbackError", "Không thể thực hiện rollback. Vui lòng thử lại."),
+                text2: result?.error || t("about.rollbackError", "Không thể thực hiện rollback. Vui lòng thử lại."),
               });
             }
           },

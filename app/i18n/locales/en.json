@@ -850,6 +850,7 @@
     "rollbackConfirmTitle": "Roll back to original build?",
     "rollbackConfirmMessage": "The app will remove the OTA update and restart with the original embedded build. You can update again at any time.",
     "rollbackSuccess": "Rolled back to the original build. The app is restarting...",
+    "rollbackManualRestart": "Restored to the original build! Please fully close and reopen the app to finish.",
     "rollbackError": "Could not perform rollback. Please try again.",
     "rollbackAlreadyEmbedded": "The app is already running the original embedded build.",
     "copyright": "© Fatties Software Education Solutions Co., Ltd. - Built by students, for students."

@@ -124,6 +124,7 @@ import DevConsoleScreen from "./app/screens/MainScreens/SettingsScreen/DevConsol
 import ShakeToReport from "./app/components/ShakeToReport";
 import {
   checkUpdateAvailable,
+  completePendingRollbackIfNeeded,
   isOtaEnabled,
   isStartupCheckEnabled,
   rememberSkippedStartupUpdate,
@@ -455,6 +456,12 @@ const App = ({ skipSplash = false }) => {
   // Background OTA update check at startup
   const [startupUpdateInfo, setStartupUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+
+  // If the user triggered a rollback on an older iOS binary whose embedded SQLite row still
+  // carried a legacy `<channel>-rollback` header, finish switching into embedded on cold start.
+  useEffect(() => {
+    completePendingRollbackIfNeeded().catch(() => {});
+  }, []);
 
   useEffect(() => {
     // Only check for updates when splash/loading has finished, the user is logged in,

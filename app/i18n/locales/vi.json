@@ -838,6 +838,7 @@
     "rollbackConfirmTitle": "Quay về bản cài gốc?",
     "rollbackConfirmMessage": "Ứng dụng sẽ xóa bản cập nhật OTA và khởi động lại với bản cài gốc (Embedded). Bạn có thể cập nhật lại bất cứ lúc nào.",
     "rollbackSuccess": "Đã quay về bản cài gốc. Ứng dụng đang khởi động lại...",
+    "rollbackManualRestart": "Đã khôi phục về bản cài gốc! Vui lòng đóng hoàn toàn ứng dụng và mở lại để hoàn tất.",
     "rollbackError": "Không thể thực hiện rollback. Vui lòng thử lại.",
     "rollbackAlreadyEmbedded": "Ứng dụng đang chạy bản cài gốc rồi.",
     "copyright": "© Công ty TNHH Giải pháp Giáo dục Fatties Software - Được phát triển bởi học sinh, dành cho học sinh."
