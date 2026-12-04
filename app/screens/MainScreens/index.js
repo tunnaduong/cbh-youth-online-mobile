@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef, memo, useCallback, useContext, useMemo } from "react";
-import { Dimensions, View, Platform, StyleSheet, Animated, Easing, DeviceEventEmitter, TouchableWithoutFeedback, TouchableOpacity, Text } from "react-native";
+import React, { useState, useEffect, useLayoutEffect, useRef, memo, useCallback, useContext, useMemo } from "react";
+import { AccessibilityInfo, Dimensions, I18nManager, View, Platform, StyleSheet, Animated, Easing, DeviceEventEmitter, TouchableWithoutFeedback, TouchableOpacity, Text, useWindowDimensions } from "react-native";
 import Sidebar from "../../components/Sidebar";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { useIsFocused } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import HomeScreen from "./HomeScreen";
@@ -25,8 +26,60 @@ import AccountSwitcherModal from "../../components/AccountSwitcherModal";
 import { getNativeTabAvatarIcons } from "../../utils/nativeTabAvatar";
 import CbhTabBarLongPress from "../../../modules/cbh-tabbar-longpress";
 
-const ScreenWrapper = ({ children }) => {
+const TAB_TRANSITION_DURATION = 260;
+const TAB_TRANSITION_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const TAB_SLIDE_TRANSITION_SPEC = {
+  animation: "timing",
+  config: {
+    duration: TAB_TRANSITION_DURATION,
+    easing: TAB_TRANSITION_EASING,
+  },
+};
+const NATIVE_FALLBACK_OFFSET = 32;
+const NATIVE_FALLBACK_DURATION = 220;
+
+const TabTransitionContext = React.createContext(null);
+
+const ScreenWrapper = ({ tabIndex, children }) => {
   const { theme } = useTheme();
+  const isFocused = useIsFocused();
+  const transitionRef = useContext(TabTransitionContext);
+  const wasFocusedRef = useRef(
+    transitionRef?.current ? transitionRef.current.currentIndex === tabIndex : isFocused
+  );
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  useLayoutEffect(() => {
+    if (isFocused && !wasFocusedRef.current) {
+      const info = transitionRef?.current;
+      if (info) {
+        const fromIndex = info.currentIndex;
+        info.currentIndex = tabIndex;
+        if (info.enabled && fromIndex !== tabIndex) {
+          const rtlFactor = I18nManager.isRTL ? -1 : 1;
+          const dir = (tabIndex > fromIndex ? 1 : -1) * rtlFactor;
+          translateX.stopAnimation();
+          translateX.setValue(dir * NATIVE_FALLBACK_OFFSET);
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration: NATIVE_FALLBACK_DURATION,
+            easing: TAB_TRANSITION_EASING,
+            useNativeDriver: true,
+          }).start();
+        }
+      }
+    }
+    wasFocusedRef.current = isFocused;
+  }, [isFocused, tabIndex, transitionRef, translateX]);
+
+  if (transitionRef?.current?.useFallbackWrapper) {
+    return (
+      <Animated.View style={{ flex: 1, backgroundColor: theme.background, transform: [{ translateX }] }}>
+        {children}
+      </Animated.View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       {children}
@@ -152,6 +205,7 @@ const TabWrapper = ({ children }) => children;
 
 export default function MainScreens({ navigation: stackNavigation }) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const { theme, isDarkMode, liquidGlassEnabled } = useTheme();
   // On iPhone running iOS 26+ with Liquid Glass enabled, use Apple's real native
   // UITabBar via @react-navigation/bottom-tabs + react-native-screens — the exact
@@ -162,6 +216,63 @@ export default function MainScreens({ navigation: stackNavigation }) {
   const isNativeIos26TabBar = isIOS26Glass && !Platform.isPad && liquidGlassEnabled;
   const isCustomTabBar = !isNativeIos26TabBar;
   const [currentRoute, setCurrentRoute] = useState("Home");
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(!!enabled);
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
+      setReduceMotion(!!enabled);
+    });
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  const hasNativeTabTransition = useMemo(() => {
+    try {
+      return Boolean(CbhTabBarLongPress?.hasNativeTabTransition?.());
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const tabTransitionRef = useRef({
+    currentIndex: 0,
+    enabled: false,
+    useFallbackWrapper: false,
+  });
+  const shouldUseNativeFallbackSlide = isNativeIos26TabBar && !hasNativeTabTransition && !reduceMotion;
+  tabTransitionRef.current.enabled = shouldUseNativeFallbackSlide;
+  tabTransitionRef.current.useFallbackWrapper = isNativeIos26TabBar && !hasNativeTabTransition;
+
+  // Transform-only horizontal slide matching Facebook mobile's tab switch:
+  // never animate opacity on tab screens because offscreen alpha compositing
+  // breaks iOS Liquid Glass header buttons and the native iOS 26 UITabBar.
+  const tabSlideSceneInterpolator = useCallback(
+    ({ current }) => {
+      const rtlFactor = I18nManager.isRTL ? -1 : 1;
+      const offset = screenWidth * rtlFactor;
+      return {
+        sceneStyle: {
+          transform: [
+            {
+              translateX: current.progress.interpolate({
+                inputRange: [-1, 0, 1],
+                outputRange: [-offset, 0, offset],
+              }),
+            },
+          ],
+        },
+      };
+    },
+    [screenWidth]
+  );
 
   // Opens the forum screen from the HomeScreen top-left button
   const openForum = useCallback(() => {
@@ -336,7 +447,7 @@ export default function MainScreens({ navigation: stackNavigation }) {
   }, []);
 
   const renderHomeScreen = useCallback((props) => (
-    <ScreenWrapper>
+    <ScreenWrapper tabIndex={0}>
       <AndroidGlassBackdrop providerId="Home" style={{ flex: 1 }}>
         <HomeScreen {...props} scrollTriggerRef={setHomeScreenScrollTrigger} />
       </AndroidGlassBackdrop>
@@ -344,25 +455,25 @@ export default function MainScreens({ navigation: stackNavigation }) {
   ), [setHomeScreenScrollTrigger]);
 
   const renderExploreScreen = useCallback((props) => (
-    <ScreenWrapper>
+    <ScreenWrapper tabIndex={1}>
       <ExploreScreen {...props} isTab={true} scrollTriggerRef={setExploreScrollTrigger} />
     </ScreenWrapper>
   ), [setExploreScrollTrigger]);
 
   const renderChatScreen = useCallback((props) => (
-    <ScreenWrapper>
+    <ScreenWrapper tabIndex={2}>
       <ChatScreen {...props} scrollTriggerRef={setChatScrollTrigger} />
     </ScreenWrapper>
   ), [setChatScrollTrigger]);
 
   const renderNotificationScreen = useCallback((props) => (
-    <ScreenWrapper>
+    <ScreenWrapper tabIndex={3}>
       <NotificationScreen {...props} scrollTriggerRef={setNotificationScrollTrigger} />
     </ScreenWrapper>
   ), [setNotificationScrollTrigger]);
 
   const renderProfileScreen = useCallback((props) => (
-    <ScreenWrapper>
+    <ScreenWrapper tabIndex={4}>
       <AndroidGlassBackdrop providerId="Profile" style={{ flex: 1 }}>
         <Sidebar {...props} isTab scrollTriggerRef={setProfileScrollTrigger} />
       </AndroidGlassBackdrop>
@@ -372,8 +483,10 @@ export default function MainScreens({ navigation: stackNavigation }) {
   return (
     <View style={{ flex: 1 }}>
       <TabWrapper>
+      <TabTransitionContext.Provider value={tabTransitionRef}>
       <View style={{ flex: 1, backgroundColor: theme.background }}>
         <Tab.Navigator
+          implementation={isCustomTabBar ? "custom" : "native"}
           // The custom tab bar chrome (Android, iPad, iOS < 26, or Liquid Glass off)
           // is rendered separately below as CustomTabBar. iPhone iOS 26+ with Liquid
           // Glass enabled leaves tabBar undefined so react-navigation renders Apple's
@@ -382,6 +495,15 @@ export default function MainScreens({ navigation: stackNavigation }) {
           screenOptions={{
             lazy: true,
             unmountOnBlur: false,
+            sceneStyle: { backgroundColor: theme.background },
+            ...(isCustomTabBar
+              ? reduceMotion
+                ? { animation: "none" }
+                : {
+                    transitionSpec: TAB_SLIDE_TRANSITION_SPEC,
+                    sceneStyleInterpolator: tabSlideSceneInterpolator,
+                  }
+              : null),
             tabBarActiveTintColor: isDarkMode ? "#FFFFFF" : "#000000",
             tabBarInactiveTintColor: isDarkMode ? "#EBEBF5" : "#1C1C1E",
             // iOS 26+ native tab bar minimize: shrinks the bar when scrolling
@@ -393,7 +515,7 @@ export default function MainScreens({ navigation: stackNavigation }) {
             headerTitleContainerStyle: {
               marginHorizontal: 0,
               paddingHorizontal: 0,
-              width: Dimensions.get("window").width,
+              width: screenWidth,
               alignItems: "center",
             },
             headerStyle: {
@@ -520,6 +642,7 @@ export default function MainScreens({ navigation: stackNavigation }) {
           </Tab.Screen>
         </Tab.Navigator>
       </View>
+      </TabTransitionContext.Provider>
       </TabWrapper>
 
       {isCustomTabBar && (

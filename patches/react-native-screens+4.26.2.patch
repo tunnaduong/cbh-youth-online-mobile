@@ -1,3 +1,156 @@
+diff --git a/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm b/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
+index 481a9e6..c129977 100644
+--- a/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
++++ b/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
+@@ -67,6 +67,125 @@ static void rns_pushViewController(__unsafe_unretained id self,
+ }
+ #endif // RNS_MORE_NAVIGATION_CONTROLLER_AVAILABLE
+ 
++@interface RNSTabSlideTransitionAnimator : NSObject <UIViewControllerAnimatedTransitioning>
++- (instancetype)initWithForward:(BOOL)isForward;
++@end
++
++@implementation RNSTabSlideTransitionAnimator {
++  BOOL _isForward;
++  UIViewPropertyAnimator *_Nullable _animator;
++}
++
++- (instancetype)initWithForward:(BOOL)isForward
++{
++  if (self = [super init]) {
++    _isForward = isForward;
++  }
++  return self;
++}
++
++- (NSTimeInterval)transitionDuration:(nullable id<UIViewControllerContextTransitioning>)transitionContext
++{
++  return 0.26;
++}
++
++- (UIViewPropertyAnimator *)animatorForTransition:(id<UIViewControllerContextTransitioning>)transitionContext
++{
++  if (_animator != nil) {
++    return _animator;
++  }
++
++  UIView *containerView = transitionContext.containerView;
++  UIViewController *fromVC = [transitionContext viewControllerForKey:UITransitionContextFromViewControllerKey];
++  UIViewController *toVC = [transitionContext viewControllerForKey:UITransitionContextToViewControllerKey];
++  UIView *fromView = [transitionContext viewForKey:UITransitionContextFromViewKey] ?: fromVC.view;
++  UIView *toView = [transitionContext viewForKey:UITransitionContextToViewKey] ?: toVC.view;
++
++  CGRect finalFrame = [transitionContext finalFrameForViewController:toVC];
++  if (CGRectIsEmpty(finalFrame)) {
++    finalFrame = containerView.bounds;
++  }
++  CGFloat width = finalFrame.size.width;
++  toView.frame = finalFrame;
++  if (toView.superview != containerView) {
++    [containerView addSubview:toView];
++  }
++
++  CGFloat direction = _isForward ? 1.0 : -1.0;
++  if (containerView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
++    direction = -direction;
++  }
++
++  // Transform-only slide (no alpha animation) keeps native iOS 26 UIGlassEffect
++  // compositing intact while matching Facebook's directional tab slide.
++  toView.transform = CGAffineTransformMakeTranslation(direction * width, 0);
++  fromView.transform = CGAffineTransformIdentity;
++
++  UICubicTimingParameters *timing =
++      [[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(0.22, 1.0)
++                                               controlPoint2:CGPointMake(0.36, 1.0)];
++  UIViewPropertyAnimator *animator =
++      [[UIViewPropertyAnimator alloc] initWithDuration:[self transitionDuration:transitionContext]
++                                      timingParameters:timing];
++
++  [animator addAnimations:^{
++    toView.transform = CGAffineTransformIdentity;
++    fromView.transform = CGAffineTransformMakeTranslation(-direction * width, 0);
++  }];
++
++  __weak RNSTabSlideTransitionAnimator *weakSelf = self;
++  [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
++    fromView.transform = CGAffineTransformIdentity;
++    toView.transform = CGAffineTransformIdentity;
++    BOOL cancelled = [transitionContext transitionWasCancelled];
++    if (cancelled) {
++      [toView removeFromSuperview];
++    } else {
++      [fromView removeFromSuperview];
++    }
++    __strong RNSTabSlideTransitionAnimator *strongSelf = weakSelf;
++    if (strongSelf != nil) {
++      strongSelf->_animator = nil;
++    }
++    [transitionContext completeTransition:!cancelled];
++  }];
++
++  _animator = animator;
++  return animator;
++}
++
++- (void)animateTransition:(id<UIViewControllerContextTransitioning>)transitionContext
++{
++  UIView *containerView = transitionContext.containerView;
++  UIViewController *fromVC = [transitionContext viewControllerForKey:UITransitionContextFromViewControllerKey];
++  UIViewController *toVC = [transitionContext viewControllerForKey:UITransitionContextToViewControllerKey];
++  UIView *fromView = [transitionContext viewForKey:UITransitionContextFromViewKey] ?: fromVC.view;
++  UIView *toView = [transitionContext viewForKey:UITransitionContextToViewKey] ?: toVC.view;
++  CGRect finalFrame = [transitionContext finalFrameForViewController:toVC];
++  if (CGRectIsEmpty(finalFrame)) {
++    finalFrame = containerView.bounds;
++  }
++
++  if (containerView == nil || fromView == nil || toView == nil || finalFrame.size.width <= 0) {
++    if (toView != nil && containerView != nil && toView.superview != containerView) {
++      toView.frame = finalFrame;
++      [containerView addSubview:toView];
++    }
++    [transitionContext completeTransition:YES];
++    return;
++  }
++
++  [[self animatorForTransition:transitionContext] startAnimation];
++}
++
++- (id<UIViewImplicitlyAnimating>)interruptibleAnimatorForTransition:
++    (id<UIViewControllerContextTransitioning>)transitionContext
++{
++  return [self animatorForTransition:transitionContext];
++}
++
++@end
++
+ @implementation RNSTabBarController {
+   NSArray<RNSTabsScreenViewController *> *_Nullable _tabScreenControllers;
+ 
+@@ -462,6 +581,22 @@ - (void)tabBarController:(UITabBarController *)tabBarController
+   _isHandlingExplicitSelectionUpdate = NO;
+ }
+ 
++- (nullable id<UIViewControllerAnimatedTransitioning>)tabBarController:(UITabBarController *)tabBarController
++                    animationControllerForTransitionFromViewController:(UIViewController *)fromVC
++                                                      toViewController:(UIViewController *)toVC
++{
++  if (UIAccessibilityIsReduceMotionEnabled() || tabBarController.tabBar.isHidden) {
++    return nil;
++  }
++  NSArray<UIViewController *> *controllers = tabBarController.viewControllers;
++  NSUInteger fromIndex = [controllers indexOfObject:fromVC];
++  NSUInteger toIndex = [controllers indexOfObject:toVC];
++  if (fromIndex == NSNotFound || toIndex == NSNotFound || fromIndex == toIndex) {
++    return nil;
++  }
++  return [[RNSTabSlideTransitionAnimator alloc] initWithForward:(toIndex > fromIndex)];
++}
++
+ #pragma mark - UINavigationControllerDelegate
+ 
+ - (void)navigationController:(UINavigationController *)navigationController
 diff --git a/node_modules/react-native-screens/src/fabric/gamma/stack/StackHeaderConfigAndroidNativeComponent.ts b/node_modules/react-native-screens/src/fabric/gamma/stack/StackHeaderConfigAndroidNativeComponent.ts
 index 06b8e7f..228cbef 100644
 --- a/node_modules/react-native-screens/src/fabric/gamma/stack/StackHeaderConfigAndroidNativeComponent.ts

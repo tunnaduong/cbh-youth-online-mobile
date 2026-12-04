@@ -224,5 +224,14 @@ public final class CbhTabBarLongPressModule: Module {
         self.handler.detach()
       }
     }
+
+    Function("hasNativeTabTransition") { () -> Bool in
+      guard let cls = NSClassFromString("RNSTabBarController") else {
+        return false
+      }
+      return cls.instancesRespond(
+        to: #selector(UITabBarControllerDelegate.tabBarController(_:animationControllerForTransitionFrom:to:))
+      )
+    }
   }
 }

@@ -1,0 +1,192 @@
+diff --git a/node_modules/@react-navigation/bottom-tabs/lib/module/views/BottomTabViewCustom.js b/node_modules/@react-navigation/bottom-tabs/lib/module/views/BottomTabViewCustom.js
+index 7333f9f..0c6d2c0 100644
+--- a/node_modules/@react-navigation/bottom-tabs/lib/module/views/BottomTabViewCustom.js
++++ b/node_modules/@react-navigation/bottom-tabs/lib/module/views/BottomTabViewCustom.js
+@@ -73,11 +73,32 @@ export function BottomTabViewCustom({
+   }
+   const tabAnims = useAnimatedHashMap(state);
+   const previousRouteKeyRef = React.useRef(focusedRouteKey);
++  const latestTransitionDepsRef = React.useRef({
++    descriptors,
++    navigation,
++    routes: state.routes,
++    tabAnims
++  });
++  latestTransitionDepsRef.current = {
++    descriptors,
++    navigation,
++    routes: state.routes,
++    tabAnims
++  };
+   React.useEffect(() => {
+     const previousRouteKey = previousRouteKeyRef.current;
++    if (previousRouteKey === focusedRouteKey) {
++      return;
++    }
++    const {
++      descriptors: latestDescriptors,
++      navigation: latestNavigation,
++      routes: latestRoutes,
++      tabAnims: latestTabAnims
++    } = latestTransitionDepsRef.current;
+     let popToTopAction;
+-    if (previousRouteKey && previousRouteKey !== focusedRouteKey && descriptors[previousRouteKey]?.options.popToTopOnBlur) {
+-      const prevRoute = state.routes.find(route => route.key === previousRouteKey);
++    if (previousRouteKey && previousRouteKey !== focusedRouteKey && latestDescriptors[previousRouteKey]?.options.popToTopOnBlur) {
++      const prevRoute = latestRoutes.find(route => route.key === previousRouteKey);
+       if (prevRoute?.state?.type === 'stack' && prevRoute.state.key) {
+         popToTopAction = {
+           ...StackActions.popToTop(),
+@@ -88,13 +109,13 @@ export function BottomTabViewCustom({
+     let timer;
+     const animateToIndex = () => {
+       if (previousRouteKey !== focusedRouteKey) {
+-        navigation.emit({
++        latestNavigation.emit({
+           type: 'transitionStart',
+           target: focusedRouteKey
+         });
+       }
+-      const animations = state.routes.map((route, index) => {
+-        const descriptor = descriptors[route.key];
++      const animations = latestRoutes.map((route, index) => {
++        const descriptor = latestDescriptors[route.key];
+         if (descriptor == null) {
+           throw new Error(`Couldn't find a descriptor for route '${route.key}'.`);
+         }
+@@ -113,7 +134,7 @@ export function BottomTabViewCustom({
+         }
+         spec = spec ?? NAMED_TRANSITIONS_PRESETS.none.transitionSpec;
+         const toValue = index === state.index ? 0 : index >= state.index ? 1 : -1;
+-        const tabAnimation = tabAnims[route.key];
++        const tabAnimation = latestTabAnims[route.key];
+         if (tabAnimation == null) {
+           throw new Error(`Couldn't find an animation for route '${route.key}'.`);
+         }
+@@ -127,10 +148,10 @@ export function BottomTabViewCustom({
+         finished
+       }) => {
+         if (popToTopAction) {
+-          navigation.dispatch(popToTopAction);
++          latestNavigation.dispatch(popToTopAction);
+         }
+         if (previousRouteKey !== focusedRouteKey) {
+-          navigation.emit({
++          latestNavigation.emit({
+             type: 'transitionEnd',
+             target: focusedRouteKey
+           });
+@@ -152,7 +173,7 @@ export function BottomTabViewCustom({
+     return () => {
+       clearTimeout(timer);
+     };
+-  }, [descriptors, focusedRouteKey, navigation, state.index, state.routes, tabAnims]);
++  }, [focusedRouteKey, state.index]);
+   const [tabBarHeight, setTabBarHeight] = React.useState(() => getTabBarHeight({
+     state,
+     descriptors,
+diff --git a/node_modules/@react-navigation/bottom-tabs/src/views/BottomTabViewCustom.tsx b/node_modules/@react-navigation/bottom-tabs/src/views/BottomTabViewCustom.tsx
+index ed35ecd..4daf391 100644
+--- a/node_modules/@react-navigation/bottom-tabs/src/views/BottomTabViewCustom.tsx
++++ b/node_modules/@react-navigation/bottom-tabs/src/views/BottomTabViewCustom.tsx
+@@ -115,18 +115,41 @@ export function BottomTabViewCustom({
+   const tabAnims = useAnimatedHashMap(state);
+ 
+   const previousRouteKeyRef = React.useRef(focusedRouteKey);
++  const latestTransitionDepsRef = React.useRef({
++    descriptors,
++    navigation,
++    routes: state.routes,
++    tabAnims,
++  });
++  latestTransitionDepsRef.current = {
++    descriptors,
++    navigation,
++    routes: state.routes,
++    tabAnims,
++  };
+ 
+   React.useEffect(() => {
+     const previousRouteKey = previousRouteKeyRef.current;
+ 
++    if (previousRouteKey === focusedRouteKey) {
++      return;
++    }
++
++    const {
++      descriptors: latestDescriptors,
++      navigation: latestNavigation,
++      routes: latestRoutes,
++      tabAnims: latestTabAnims,
++    } = latestTransitionDepsRef.current;
++
+     let popToTopAction: NavigationAction | undefined;
+ 
+     if (
+       previousRouteKey &&
+       previousRouteKey !== focusedRouteKey &&
+-      descriptors[previousRouteKey]?.options.popToTopOnBlur
++      latestDescriptors[previousRouteKey]?.options.popToTopOnBlur
+     ) {
+-      const prevRoute = state.routes.find(
++      const prevRoute = latestRoutes.find(
+         (route) => route.key === previousRouteKey
+       );
+ 
+@@ -142,14 +165,14 @@ export function BottomTabViewCustom({
+ 
+     const animateToIndex = () => {
+       if (previousRouteKey !== focusedRouteKey) {
+-        navigation.emit({
++        latestNavigation.emit({
+           type: 'transitionStart',
+           target: focusedRouteKey,
+         });
+       }
+ 
+-      const animations = state.routes.map((route, index) => {
+-        const descriptor = descriptors[route.key];
++      const animations = latestRoutes.map((route, index) => {
++        const descriptor = latestDescriptors[route.key];
+ 
+         if (descriptor == null) {
+           throw new Error(
+@@ -176,7 +199,7 @@ export function BottomTabViewCustom({
+         const toValue =
+           index === state.index ? 0 : index >= state.index ? 1 : -1;
+ 
+-        const tabAnimation = tabAnims[route.key];
++        const tabAnimation = latestTabAnims[route.key];
+ 
+         if (tabAnimation == null) {
+           throw new Error(
+@@ -193,11 +216,11 @@ export function BottomTabViewCustom({
+ 
+       Animated.parallel(animations).start(({ finished }) => {
+         if (popToTopAction) {
+-          navigation.dispatch(popToTopAction);
++          latestNavigation.dispatch(popToTopAction);
+         }
+ 
+         if (previousRouteKey !== focusedRouteKey) {
+-          navigation.emit({
++          latestNavigation.emit({
+             type: 'transitionEnd',
+             target: focusedRouteKey,
+           });
+@@ -222,14 +245,7 @@ export function BottomTabViewCustom({
+     return () => {
+       clearTimeout(timer);
+     };
+-  }, [
+-    descriptors,
+-    focusedRouteKey,
+-    navigation,
+-    state.index,
+-    state.routes,
+-    tabAnims,
+-  ]);
++  }, [focusedRouteKey, state.index]);
+ 
+   const [tabBarHeight, setTabBarHeight] = React.useState(() =>
+     getTabBarHeight({
