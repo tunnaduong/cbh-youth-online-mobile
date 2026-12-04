@@ -184,7 +184,15 @@ const Comment = React.memo(React.forwardRef(
                       <Text style={{ color: theme.text, fontWeight: "bold", fontSize: 20 }}>?</Text>
                     </View>
                   ) : author.username ? (
-                    <FastImage source={{ uri: `https://api.chuyenbienhoa.com/v1.0/users/${author.username}/avatar` }} style={{ width: 40, height: 40, borderRadius: 30 }} />
+                    <FastImage
+                      source={{
+                        uri:
+                          author.avatar_url ||
+                          author.avatar ||
+                          `https://api.chuyenbienhoa.com/v1.0/users/${author.username}/avatar`,
+                      }}
+                      style={{ width: 40, height: 40, borderRadius: 30 }}
+                    />
                   ) : null}
                 </View>
               </AvatarFrameWrap>

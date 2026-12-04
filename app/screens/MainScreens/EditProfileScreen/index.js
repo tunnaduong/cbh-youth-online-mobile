@@ -62,7 +62,17 @@ const Field = ({ icon, color, label, children, last, rowBorder, theme, isDarkMod
 );
 
 const EditProfileScreen = ({ navigation }) => {
-  const { username, userInfo, setUserInfo, bumpAvatarVersion, bumpCoverVersion, getCoverUrl, refreshUserInfo } = useContext(AuthContext);
+  const {
+    username,
+    userInfo,
+    setUserInfo,
+    bumpAvatarVersion,
+    bumpCoverVersion,
+    getAvatarUrl,
+    getCoverUrl,
+    syncMediaVersions,
+    refreshUserInfo,
+  } = useContext(AuthContext);
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
   const { cardBorder, rowBorder } = useLook();
@@ -135,6 +145,10 @@ const EditProfileScreen = ({ navigation }) => {
     try {
       const response = await getProfile(username);
       const { profile } = response.data;
+      syncMediaVersions({
+        avatarUrl: profile?.profile_picture,
+        coverUrl: profile?.cover_photo_url,
+      });
       console.log(profile);
       setProfileData({
         profile_name: profile.profile_name || "",
@@ -384,7 +398,7 @@ const EditProfileScreen = ({ navigation }) => {
             <View style={styles.avatarRow}>
               <TouchableOpacity activeOpacity={0.85} onPress={pickImage}>
                 <FastImage
-                  source={{ uri: selectedImage ? selectedImage : `https://api.chuyenbienhoa.com/v1.0/users/${username}/avatar` }}
+                  source={{ uri: selectedImage ? selectedImage : getAvatarUrl(username) }}
                   style={[styles.avatar, { borderColor: theme.surface }]}
                 />
                 <View style={[styles.avatarCamera, { backgroundColor: ACCENT.profile, borderColor: theme.surface }]}>

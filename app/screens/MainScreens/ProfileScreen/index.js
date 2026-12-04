@@ -130,7 +130,14 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
   // True when the API says this profile doesn't exist - which is also what
   // it answers for someone blocked in either direction.
   const [notFound, setNotFound] = useState(false);
-  const { username, profileName, blockUser: blockUserInContext, getAvatarUrl, getCoverUrl } = React.useContext(AuthContext);
+  const {
+    username,
+    profileName,
+    blockUser: blockUserInContext,
+    getAvatarUrl,
+    getCoverUrl,
+    syncMediaVersions,
+  } = React.useContext(AuthContext);
   const userId = route?.params?.username || username; // Default to current user if no ID passed
   const [refreshing, setRefreshing] = React.useState(false);
   const insets = useSafeAreaInsets();
@@ -303,7 +310,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
             {
               username: username,
               profile_name: profileName, // Replace with the current user's profile name
-              profile_picture: `https://api.chuyenbienhoa.com/v1.0/users/${username}/avatar`, // Replace with the current user's profile picture
+              profile_picture: getAvatarUrl(username), // Replace with the current user's profile picture
             },
           ],
           stats: {
@@ -512,6 +519,12 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
       const response = await getProfile(userId, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setUserData(response.data);
+      if (isCurrentUser) {
+        syncMediaVersions({
+          avatarUrl: response.data?.profile?.profile_picture,
+          coverUrl: response.data?.profile?.cover_photo_url,
+        });
+      }
       setNotFound(false);
       // Check if the current user is in the followers list
       const isFollowed = response.data.followers.some(
@@ -1092,7 +1105,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               coverUrl={
                 userData?.profile?.cover_photo_url
                   ? isCurrentUser
-                    ? getCoverUrl(userId)
+                    ? getCoverUrl(userId, userData.profile.cover_photo_url)
                     : userData.profile.cover_photo_url
                   : null
               }
@@ -1113,7 +1126,9 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
               >
                 <FastImage
                   source={{
-                    uri: isCurrentUser ? getAvatarUrl(userId) : userData?.profile?.profile_picture,
+                    uri: isCurrentUser
+                      ? getAvatarUrl(userId, userData?.profile?.profile_picture)
+                      : userData?.profile?.profile_picture,
                   }}
                   style={[styles.avatar, { borderColor: theme.background }]}
                 />
@@ -1571,7 +1586,13 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           onSubmit={handleReportSubmit}
         />
         <ImageViewing
-          images={[{ uri: isCurrentUser ? getAvatarUrl(userId) : userData?.profile?.profile_picture }]}
+          images={[
+            {
+              uri: isCurrentUser
+                ? getAvatarUrl(userId, userData?.profile?.profile_picture)
+                : userData?.profile?.profile_picture,
+            },
+          ]}
           imageIndex={0}
           visible={avatarViewerVisible}
           onRequestClose={() => setAvatarViewerVisible(false)}

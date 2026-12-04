@@ -148,7 +148,7 @@ export default function ProfileCustomizerScreen({ navigation }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { theme, isDarkMode } = useTheme();
-  const { username, getAvatarUrl, getCoverUrl } = useContext(AuthContext);
+  const { username, getAvatarUrl, getCoverUrl, syncMediaVersions } = useContext(AuthContext);
 
   const [profile, setProfile] = useState(null);
   const [editor, setEditor] = useState(null);
@@ -176,9 +176,13 @@ export default function ProfileCustomizerScreen({ navigation }) {
     if (controller.signal.aborted) return null;
     const data = response.data;
     setProfile(data);
+    syncMediaVersions({
+      avatarUrl: data?.profile?.profile_picture,
+      coverUrl: data?.profile?.cover_photo_url,
+    });
     setEditor(data?.profile?.theme_editor || null);
     return data?.profile?.theme_editor || null;
-  }, [username]);
+  }, [username, syncMediaVersions]);
 
   useEffect(() => {
     if (!username) return undefined;
@@ -476,8 +480,12 @@ export default function ProfileCustomizerScreen({ navigation }) {
   };
 
   const profileName = profile.profile?.profile_name || profile.username;
-  const avatarUrl = getAvatarUrl ? getAvatarUrl(username) : profile.profile?.profile_picture;
-  const coverUrl = profile.profile?.cover_photo_url ? (getCoverUrl ? getCoverUrl(username) : profile.profile.cover_photo_url) : null;
+  const avatarUrl = getAvatarUrl
+    ? getAvatarUrl(username, profile.profile?.profile_picture)
+    : profile.profile?.profile_picture;
+  const coverUrl = profile.profile?.cover_photo_url
+    ? (getCoverUrl ? getCoverUrl(username, profile.profile.cover_photo_url) : profile.profile.cover_photo_url)
+    : null;
   const sampleBackground = isDarkMode ? ["#525252", "#262626"] : ["#9ca3af", "#4b5563"];
 
   const avatar = (size, previewTheme, staticPreview = false) => (

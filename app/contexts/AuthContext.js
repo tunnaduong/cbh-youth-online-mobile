@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { AppState } from "react-native";
 import Toast from "react-native-toast-message";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -70,6 +70,14 @@ const clearSessionCaches = () => {
   }
 };
 
+const extractMediaVersion = (url) => {
+  if (typeof url !== "string") return 0;
+  const match = url.match(/[?&]v=(\d+)/);
+  if (!match) return 0;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+};
+
 export const AuthContext = createContext();
 
 export const useAuthContext = () => {
@@ -92,50 +100,81 @@ export const AuthProvider = ({ children }) => {
   const [userInfo, setUserInfo] = useState(null);
   const [emailVerifiedAt, setEmailVerifiedAt] = useState(null);
   const [blockedUsers, setBlockedUsers] = useState([]);
-  // Incremented when current user updates their avatar → busts expo-image cache
-  const [avatarVersion, setAvatarVersion] = useState(1);
-  // Incremented when current user updates their cover photo → busts expo-image cache
-  const [coverVersion, setCoverVersion] = useState(1);
+  // Cache-bust versions for the current user's avatar & cover photo.
+  // Initialized synchronously from MMKV so frame 1 already uses the persisted
+  // version instead of flashing the bare un-versioned URL from expo-image's
+  // disk cache, and kept in sync with the server's `?v=<updated_at>` whenever
+  // `/v1.0/user` or `/v1.0/users/{username}/profile` returns a newer one
+  // (e.g. after updating the photo on Web or another device).
+  const [avatarVersion, setAvatarVersion] = useState(
+    () => storage.getNumber("avatar_version") || 1
+  );
+  const [coverVersion, setCoverVersion] = useState(
+    () => storage.getNumber("cover_version") || 1
+  );
+  const avatarServerVersionRef = useRef(storage.getNumber("avatar_server_version") || 0);
+  const coverServerVersionRef = useRef(storage.getNumber("cover_server_version") || 0);
 
-  // Persisted so the cache-bust survives an app restart - without this, a
-  // fresh cold start resets the in-memory version to 1, the avatar/cover
-  // image component requests the bare (un-versioned) URL again, and its own
-  // disk cache happily serves back the stale image it fetched the very
-  // first time that bare URL was ever requested (before the update), even
-  // though the server and the web client both already have the new image.
-  const bumpAvatarVersion = () => {
+  const syncMediaVersions = useCallback(({ avatarUrl, coverUrl } = {}) => {
+    const serverAvatarVer = extractMediaVersion(avatarUrl);
+    if (serverAvatarVer > 0 && serverAvatarVer !== avatarServerVersionRef.current) {
+      avatarServerVersionRef.current = serverAvatarVer;
+      storage.set("avatar_server_version", serverAvatarVer);
+      storage.set("avatar_version", serverAvatarVer);
+      setAvatarVersion(serverAvatarVer);
+    }
+
+    const serverCoverVer = extractMediaVersion(coverUrl);
+    if (serverCoverVer > 0 && serverCoverVer !== coverServerVersionRef.current) {
+      coverServerVersionRef.current = serverCoverVer;
+      storage.set("cover_server_version", serverCoverVer);
+      storage.set("cover_version", serverCoverVer);
+      setCoverVersion(serverCoverVer);
+    }
+  }, []);
+
+  const bumpAvatarVersion = useCallback(() => {
     setAvatarVersion((v) => {
       const next = v + 1;
       storage.set("avatar_version", next);
       return next;
     });
-  };
-  const bumpCoverVersion = () => {
+  }, []);
+  const bumpCoverVersion = useCallback(() => {
     setCoverVersion((v) => {
       const next = v + 1;
       storage.set("cover_version", next);
       return next;
     });
-  };
+  }, []);
+
+  const isCurrentUsername = (uname) =>
+    Boolean(uname && username && uname.toLowerCase() === username.toLowerCase());
 
   // Helper to build an avatar URL with cache-busting for the current user
-  const getAvatarUrl = (uname) => {
+  // (or keeping any server-provided `?v=` for another user).
+  const getAvatarUrl = (uname, serverUrl = null) => {
     const base = `https://api.chuyenbienhoa.com/v1.0/users/${uname}/avatar`;
-    // Only bust cache for the currently logged-in user
-    if (uname === username && avatarVersion > 1) {
-      return `${base}?v=${avatarVersion}`;
+    const serverVer = extractMediaVersion(serverUrl);
+    const localVer = isCurrentUsername(uname) && avatarVersion > 1 ? avatarVersion : 0;
+    const version = Math.max(serverVer, localVer);
+    if (version > 0) {
+      return `${base}?v=${version}`;
     }
-    return base;
+    return serverUrl || base;
   };
 
   // Helper to build a cover photo URL with cache-busting for the current user
-  const getCoverUrl = (uname) => {
+  // (or keeping any server-provided `?v=` for another user).
+  const getCoverUrl = (uname, serverUrl = null) => {
     const base = `https://api.chuyenbienhoa.com/v1.0/users/${uname}/cover`;
-    // Only bust cache for the currently logged-in user
-    if (uname === username && coverVersion > 1) {
-      return `${base}?v=${coverVersion}`;
+    const serverVer = extractMediaVersion(serverUrl);
+    const localVer = isCurrentUsername(uname) && coverVersion > 1 ? coverVersion : 0;
+    const version = Math.max(serverVer, localVer);
+    if (version > 0) {
+      return `${base}?v=${version}`;
     }
-    return base;
+    return serverUrl || base;
   };
 
   useEffect(() => {
@@ -158,6 +197,10 @@ export const AuthProvider = ({ children }) => {
           setProfileName(parsed.profile_name || null);
           setUserInfo(parsed);
           setEmailVerifiedAt(parsed.email_verified_at || null);
+          syncMediaVersions({
+            avatarUrl: parsed.avatar_url || parsed.profile?.profile_picture,
+            coverUrl: parsed.cover_photo_url || parsed.profile?.cover_photo_url,
+          });
         } else {
           setUsername(null);
           setProfileName(null);
@@ -225,6 +268,10 @@ export const AuthProvider = ({ children }) => {
     setProfileName(user.profile_name || null);
     setUserInfo(user);
     setEmailVerifiedAt(user.email_verified_at || null);
+    syncMediaVersions({
+      avatarUrl: user.avatar_url || user.profile?.profile_picture,
+      coverUrl: user.cover_photo_url || user.profile?.cover_photo_url,
+    });
 
     // Fetch blocked users on sign in
     try {
@@ -246,6 +293,10 @@ export const AuthProvider = ({ children }) => {
         setProfileName(user.profile_name || null);
         setUserInfo(user);
         setEmailVerifiedAt(user.email_verified_at || null);
+        syncMediaVersions({
+          avatarUrl: user.avatar_url,
+          coverUrl: user.cover_photo_url,
+        });
         await AsyncStorage.setItem("user_info", JSON.stringify(user));
       }
     } catch (e) {
@@ -266,6 +317,10 @@ export const AuthProvider = ({ children }) => {
     setBlockedUsers([]);
 
     clearSessionCaches();
+    avatarServerVersionRef.current = 0;
+    coverServerVersionRef.current = 0;
+    setAvatarVersion(1);
+    setCoverVersion(1);
   };
 
   const signOut = async () => {
@@ -420,18 +475,29 @@ export const AuthProvider = ({ children }) => {
 
   // Fallback for a missed broadcast (socket down while in the background):
   // check the session when the app comes back to the foreground - a revoked
-  // token answers 401 and the handler above takes over.
+  // token answers 401 and the handler above takes over. Also picks up any
+  // avatar/cover updates made on Web or another device while backgrounded.
   useEffect(() => {
     let lastCheck = 0;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active" || Date.now() - lastCheck < 60_000) return;
+      if (state !== "active" || Date.now() - lastCheck < 15_000) return;
       lastCheck = Date.now();
       AsyncStorage.getItem("auth_token").then((token) => {
-        if (token) getCurrentUser().catch(() => {});
+        if (!token) return;
+        getCurrentUser()
+          .then((response) => {
+            const user = response?.data;
+            if (!user) return;
+            syncMediaVersions({
+              avatarUrl: user.avatar_url,
+              coverUrl: user.cover_photo_url,
+            });
+          })
+          .catch(() => {});
       });
     });
     return () => subscription.remove();
-  }, []);
+  }, [syncMediaVersions]);
 
   // Keeps the current account signed in (saved) and shows the login screens.
   const addAccount = async () => {
@@ -497,6 +563,10 @@ export const AuthProvider = ({ children }) => {
         setProfileName(user.profile_name || null);
         setUserInfo(user);
         setEmailVerifiedAt(user.email_verified_at || null);
+        syncMediaVersions({
+          avatarUrl: user.avatar_url,
+          coverUrl: user.cover_photo_url,
+        });
         await AsyncStorage.setItem("user_info", JSON.stringify(user));
       }
     } catch (error) {
@@ -526,14 +596,14 @@ export const AuthProvider = ({ children }) => {
         // Keep old names for backward compatibility if needed, but prefer InContext variants
         blockUser,
         unblockUser,
-        // Avatar cache busting
+        // Avatar & cover photo cache busting
         avatarVersion,
         bumpAvatarVersion,
         getAvatarUrl,
-        // Cover photo cache busting
         coverVersion,
         bumpCoverVersion,
         getCoverUrl,
+        syncMediaVersions,
       }}
     >
       {children}

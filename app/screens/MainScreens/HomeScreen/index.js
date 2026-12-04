@@ -2034,7 +2034,10 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
         // Name style + avatar frame of the author (drawn on the tray and viewer)
         profileTheme: user.profile_theme || null,
         avatarSource: {
-          uri: `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
+          uri:
+            user.avatar_url ||
+            user.profile_picture ||
+            `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
         },
         stories: user.stories.map((story) => {
           const mediaUrl = resolveStoryMediaUrl(story);
