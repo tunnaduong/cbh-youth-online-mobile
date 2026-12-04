@@ -120,6 +120,7 @@ import { useTheme } from "./app/contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { useShareIntent } from "expo-share-intent";
 import { parseYouTubeShare } from "./app/utils/youtubeShare";
+import { resolveInAppRoute } from "./app/utils/externalLink";
 import { initDevConsole } from "./app/utils/devConsole";
 import DevConsoleScreen from "./app/screens/MainScreens/SettingsScreen/DevConsoleScreen";
 import ShakeToReport from "./app/components/ShakeToReport";
@@ -334,6 +335,12 @@ const parseDeepLink = (url) => {
       if (host === "notifications" || pathSegment === "notifications") {
         return { screen: "MainScreens", params: { screen: "Notifications" } };
       }
+      if (pathSegment.startsWith("profile/")) {
+        const profileUsername = pathSegment.slice("profile/".length).split(/[/?#]/)[0];
+        if (profileUsername) {
+          return { screen: "ProfileScreen", params: { username: decodeURIComponent(profileUsername) } };
+        }
+      }
       if (pathSegment && !pathSegment.includes("/")) {
         const storyId = pathSegment;
         return routeToStory(storyId);
@@ -373,6 +380,10 @@ const parseDeepLink = (url) => {
       if (pathSegment.startsWith("open/game/")) {
         const slug = pathSegment.slice(10).split("?")[0];
         if (slug) return { screen: "GamePlayScreen", params: { slug } };
+      }
+      const inAppRoute = resolveInAppRoute(normalizedUrl);
+      if (inAppRoute?.screen === "ProfileScreen") {
+        return { screen: inAppRoute.screen, params: inAppRoute.params };
       }
     }
   } catch (e) {
@@ -557,7 +568,7 @@ const App = ({ skipSplash = false }) => {
   // persistent tab container and its story deep-link effect already re-runs
   // off route.params changes, so re-pushing it would stack a duplicate tab
   // bar on top of itself instead of reusing the singleton.
-  const DEEP_LINK_TARGETS_NEEDING_FRESH_SCREEN = ["PostScreen", "ConversationScreen"];
+  const DEEP_LINK_TARGETS_NEEDING_FRESH_SCREEN = ["PostScreen", "ConversationScreen", "ProfileScreen"];
 
   const navigateToDeepLinkTarget = (target) => {
     if (!target || !navigationRef.current) return;

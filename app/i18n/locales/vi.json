@@ -1345,7 +1345,9 @@
     "savedPosts": "Bài viết đã lưu",
     "likedPosts": "Bài viết đã thích",
     "activityHistory": "Lịch sử hoạt động",
-    "archive": "Lưu trữ"
+    "archive": "Lưu trữ",
+    "shareProfile": "Chia sẻ trang cá nhân",
+    "shareMessage": "Xem trang cá nhân của {{name}} (@{{username}}) trên CBH Youth Online"
   },
   "editProfile": {
     "saving": "Đang lưu...",

@@ -18,6 +18,7 @@ import {
   Animated,
   Modal,
   Pressable,
+  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -41,7 +42,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedContext } from "../../../contexts/FeedContext";
 import FastImage from "../../../components/FastImage";
 import ReportModal from "../../../components/ReportModal";
-import LiquidButton from "../../../components/LiquidButton";
+import LiquidButtonGroup from "../../../components/LiquidButtonGroup";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { ACCENT, tint } from "../../../components/settings/SettingsUI";
 import { Alert, ActionSheetIOS, Platform } from "react-native";
@@ -462,6 +463,33 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
       Alert.alert(t('profile.errorTitle'), errorMessage);
     }
   };
+
+  const handleShareProfile = useCallback(async () => {
+    const targetUsername = userData?.username || userId;
+    if (!targetUsername) return;
+    const profileUrl = `https://chuyenbienhoa.com/${encodeURIComponent(targetUsername)}`;
+    const displayName = userData?.profile?.profile_name || targetUsername;
+    const message = t("profile.shareMessage", {
+      name: displayName,
+      username: targetUsername,
+    });
+    try {
+      if (Platform.OS === "ios") {
+        await Share.share({
+          message,
+          url: profileUrl,
+          title: displayName,
+        });
+      } else {
+        await Share.share({
+          message: `${message}\n${profileUrl}`,
+          title: displayName,
+        });
+      }
+    } catch (error) {
+      console.warn("[ProfileScreen] Error sharing profile:", error?.message || error);
+    }
+  }, [userData?.username, userData?.profile?.profile_name, userId, t]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -1479,15 +1507,40 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           onBack={() => navigation.goBack()}
           scrollY={scrollY}
           right={
-            isCurrentUser ? (
-              <LiquidButton size={44} scrollY={scrollY} providerId="ProfileScreen" onPress={() => navigation.navigate("Settings")}>
-                <Ionicons name="settings-outline" size={22} color={theme.text} />
-              </LiquidButton>
-            ) : (
-              <LiquidButton size={44} scrollY={scrollY} providerId="ProfileScreen" onPress={showOptions}>
-                <Ionicons name="ellipsis-vertical" size={22} color={theme.text} />
-              </LiquidButton>
-            )
+            <LiquidButtonGroup
+              size={44}
+              actions={
+                isCurrentUser
+                  ? [
+                      {
+                        key: "share",
+                        onPress: handleShareProfile,
+                        accessibilityLabel: t("profile.shareProfile"),
+                        icon: <Ionicons name="share-outline" size={22} color={theme.text} />,
+                      },
+                      {
+                        key: "settings",
+                        onPress: () => navigation.navigate("Settings"),
+                        accessibilityLabel: t("settings.title"),
+                        icon: <Ionicons name="settings-outline" size={22} color={theme.text} />,
+                      },
+                    ]
+                  : [
+                      {
+                        key: "share",
+                        onPress: handleShareProfile,
+                        accessibilityLabel: t("profile.shareProfile"),
+                        icon: <Ionicons name="share-outline" size={22} color={theme.text} />,
+                      },
+                      {
+                        key: "options",
+                        onPress: showOptions,
+                        accessibilityLabel: t("profile.optionsTitle"),
+                        icon: <Ionicons name="ellipsis-vertical" size={22} color={theme.text} />,
+                      },
+                    ]
+              }
+            />
           }
         />
 

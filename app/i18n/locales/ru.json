@@ -1371,7 +1371,9 @@
     "savedPosts": "Сохраненные посты",
     "likedPosts": "Понравившиеся посты",
     "activityHistory": "История активности",
-    "archive": "Архив"
+    "archive": "Архив",
+    "shareProfile": "Поделиться профилем",
+    "shareMessage": "Посмотрите профиль {{name}} (@{{username}}) в CBH Youth Online"
   },
   "editProfile": {
     "saving": "Сохранение...",

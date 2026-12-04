@@ -1358,7 +1358,9 @@
     "savedPosts": "Saved Posts",
     "likedPosts": "Liked Posts",
     "activityHistory": "Activity History",
-    "archive": "Archive"
+    "archive": "Archive",
+    "shareProfile": "Share profile",
+    "shareMessage": "Check out {{name}} (@{{username}}) on CBH Youth Online"
   },
   "editProfile": {
     "saving": "Saving...",
