@@ -482,35 +482,52 @@ const WrappedCard = forwardRef(({ slide, width = 320, height, compact = false, o
             <View
               style={[
                 styles.highlightGrid,
-                { marginTop: s(compact ? 12 : 24), gap: s(compact ? 6 : 12) },
+                { marginTop: s(compact ? 12 : 24), gap: s(compact ? 6 : 10) },
               ]}
             >
-              {(slide.highlights || []).map((h, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.highlightBox,
-                    {
-                      padding: s(compact ? 7 : 13),
-                      borderRadius: compact ? 10 : 16,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    style={[styles.highlightValue, { fontSize: s(compact ? 11 : 18) }]}
+              {[0, 2].map((rowStart) => {
+                const rowItems = (slide.highlights || []).slice(rowStart, rowStart + 2);
+                if (rowItems.length === 0) return null;
+                return (
+                  <View
+                    key={rowStart}
+                    style={[styles.highlightRow, { gap: s(compact ? 6 : 10) }]}
                   >
-                    {h.valueText}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.highlightLabel, { fontSize: s(compact ? 8 : 11) }]}
-                  >
-                    {h.label}
-                  </Text>
-                </View>
-              ))}
+                    {rowItems.map((h, idx) => (
+                      <View
+                        key={rowStart + idx}
+                        style={[
+                          styles.highlightBox,
+                          {
+                            padding: s(compact ? 6 : 12),
+                            borderRadius: compact ? 10 : 16,
+                          },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          style={[styles.highlightValue, { fontSize: s(compact ? 11 : 18) }]}
+                        >
+                          {h.valueText}
+                        </Text>
+                        <Text
+                          numberOfLines={2}
+                          style={[
+                            styles.highlightLabel,
+                            {
+                              fontSize: s(compact ? 8 : 11),
+                              lineHeight: compact ? 11 : 15,
+                            },
+                          ]}
+                        >
+                          {h.label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })}
             </View>
 
             {slide.partner && !compact && (
@@ -816,13 +833,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   highlightGrid: {
-    width: "96%",
+    width: "100%",
+  },
+  highlightRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
+    width: "100%",
   },
   highlightBox: {
-    width: "48%",
+    flex: 1,
+    justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.09)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.14)",
