@@ -5,12 +5,16 @@ name: Release Android AAB & APK to GitHub Releases
 # both to a GitHub Release. Can also be started manually from the Actions tab.
 #
 # Optional signing secrets (Settings > Secrets and variables > Actions):
-#   ANDROID_KEYSTORE_BASE64     Upload/release keystore (.jks/.keystore), base64
-#   ANDROID_KEYSTORE_PASSWORD   Keystore password
-#   ANDROID_KEY_ALIAS           Key alias
-#   ANDROID_KEY_PASSWORD        Key password
-# If those 4 secrets are not set, Gradle signs with keystores/debug.keystore
-# (same as build-android.yml).
+#   ANDROID_KEYSTORE_BASE64          Upload/release keystore (.jks/.keystore), base64
+#   ANDROID_KEYSTORE_PASSWORD        Keystore password
+#   ANDROID_KEY_ALIAS                Key alias
+#   ANDROID_KEY_PASSWORD             Key password
+#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON Google Play Console service account JSON (uploads AAB to internal track)
+# Optional repository variable (Settings > Secrets and variables > Actions > Variables):
+#   ANDROID_UPLOAD_KEY_SHA1          Expected upload key SHA-1 fingerprint
+#                                    (defaults to 1A:92:A9:11:5B:24:59:54:01:CE:06:F3:7B:E4:E1:E9:43:55:B1:A5)
+# If the 4 ANDROID_KEYSTORE_* secrets are not set (and Play upload is not configured),
+# Gradle signs with keystores/debug.keystore (same as build-android.yml).
 # Optional: DISCORD_WEBHOOK_ANDROID (same channel as build-android.yml).
 
 on:
@@ -42,6 +46,71 @@ jobs:
         with:
           # The merge commit on main (for a manual run: the chosen branch).
           ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Validate upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          EXPECTED_UPLOAD_KEY_SHA1: ${{ vars.ANDROID_UPLOAD_KEY_SHA1 || '1A:92:A9:11:5B:24:59:54:01:CE:06:F3:7B:E4:E1:E9:43:55:B1:A5' }}
+        run: |
+          count=0
+          [ -n "$ANDROID_KEYSTORE_BASE64" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEY_ALIAS" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEY_PASSWORD" ] && count=$((count + 1))
+
+          if [ "$count" -gt 0 ] && [ "$count" -lt 4 ]; then
+            echo "::error::Partial Android signing configuration ($count/4 secrets set). Set all 4 of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD together."
+            exit 1
+          fi
+
+          if [ "$count" -eq 0 ]; then
+            if [ -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+              echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is set, so ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD are required to sign the AAB for Google Play."
+              exit 1
+            fi
+            echo "No upload keystore secrets set and Google Play upload is disabled; Gradle will sign with debug.keystore."
+            exit 0
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+          DUMMY_ZIP="$RUNNER_TEMP/keystore-check.zip"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+
+          CERT_INFO=$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS")
+          FOUND_OWNER=$(printf '%s\n' "$CERT_INFO" | awk -F'Owner: ' '/^[[:space:]]*Owner: /{print $2; exit}')
+          FOUND_SHA1=$(printf '%s\n' "$CERT_INFO" | awk '/^[[:space:]]*SHA1:[[:space:]]*/{print $2; exit}' | tr '[:lower:]' '[:upper:]')
+
+          echo "Upload keystore certificate Owner: $FOUND_OWNER"
+          echo "Upload keystore certificate SHA1:  $FOUND_SHA1"
+
+          NORM_FOUND=$(printf '%s' "$FOUND_SHA1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')
+          NORM_EXPECTED=$(printf '%s' "$EXPECTED_UPLOAD_KEY_SHA1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')
+
+          if [ -z "$NORM_FOUND" ] || [ "$NORM_FOUND" != "$NORM_EXPECTED" ]; then
+            echo "::error::Upload keystore SHA-1 mismatch! Found SHA1=$FOUND_SHA1 (Owner: $FOUND_OWNER), expected SHA1=$EXPECTED_UPLOAD_KEY_SHA1. Update the ANDROID_KEYSTORE_* GitHub Secrets with the real Google Play upload keystore, or set repository variable ANDROID_UPLOAD_KEY_SHA1 if you reset the upload key in Play Console."
+            rm -f "$KEYSTORE_PATH"
+            exit 1
+          fi
+
+          python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("check.txt", "ok"); z.close()' "$DUMMY_ZIP"
+          jarsigner -digestalg SHA-256 \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD \
+            "$DUMMY_ZIP" "$ANDROID_KEY_ALIAS" > /dev/null
+
+          rm -f "$KEYSTORE_PATH" "$DUMMY_ZIP"
+          echo "Upload keystore, SHA-1, and key password validated successfully."
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -78,28 +147,6 @@ jobs:
         env:
           CI: "1"
         run: npx expo prebuild --platform android --no-install
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
-          cache: 'gradle'
-
-      - name: Validate upload keystore
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
-            keytool -list -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" > /dev/null
-            rm -f "$KEYSTORE_PATH"
-            echo "Upload keystore validated successfully."
-          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -147,6 +194,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_UPLOAD_KEY_SHA1: ${{ vars.ANDROID_UPLOAD_KEY_SHA1 || '1A:92:A9:11:5B:24:59:54:01:CE:06:F3:7B:E4:E1:E9:43:55:B1:A5' }}
         run: |
           AAB=android/app/build/outputs/bundle/release/app-release.aab
           APK=android/app/build/outputs/apk/release/app-release.apk
@@ -165,7 +213,9 @@ jobs:
 
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
 
+          USED_UPLOAD_KEYSTORE=0
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            USED_UPLOAD_KEYSTORE=1
             echo "Signing AAB and APK with upload keystore..."
             KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
@@ -188,6 +238,16 @@ jobs:
           fi
 
           jarsigner -verify -verbose -certs dist/app-release.aab > /dev/null
+          AAB_SHA1=$(LC_ALL=C keytool -printcert -jarfile dist/app-release.aab | awk '/^[[:space:]]*SHA1:[[:space:]]*/{print $2; exit}' | tr '[:lower:]' '[:upper:]')
+          echo "Verified AAB signer SHA1: $AAB_SHA1"
+          if [ "$USED_UPLOAD_KEYSTORE" -eq 1 ]; then
+            NORM_AAB=$(printf '%s' "$AAB_SHA1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')
+            NORM_EXPECTED=$(printf '%s' "$EXPECTED_UPLOAD_KEY_SHA1" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')
+            if [ -z "$NORM_AAB" ] || [ "$NORM_AAB" != "$NORM_EXPECTED" ]; then
+              echo "::error::Signed AAB SHA1 ($AAB_SHA1) does not match expected upload key SHA1 ($EXPECTED_UPLOAD_KEY_SHA1)."
+              exit 1
+            fi
+          fi
           "$APKSIGNER" verify --verbose --print-certs dist/app-release.apk
           (cd dist && sha256sum app-release.aab | tee app-release.aab.sha256)
           (cd dist && sha256sum app-release.apk | tee app-release.apk.sha256)
@@ -202,6 +262,27 @@ jobs:
             dist/app-release.apk
             dist/app-release.apk.sha256
           retention-days: 14
+
+      - name: Check Google Play credentials
+        id: play_creds
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_JSON" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload AAB to Google Play (Internal)
+        if: steps.play_creds.outputs.enabled == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.fatties.youth
+          releaseFiles: dist/app-release.aab
+          tracks: internal
+          status: completed
 
       - name: Publish GitHub Release
         id: release
@@ -228,27 +309,6 @@ jobs:
           makeLatest: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check Google Play credentials
-        id: play_creds
-        env:
-          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -n "$PLAY_JSON" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload AAB to Google Play (Internal)
-        if: steps.play_creds.outputs.enabled == 'true'
-        uses: r0adkll/upload-google-play@v1
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.fatties.youth
-          releaseFiles: dist/app-release.aab
-          track: internal
-          status: completed
-
       - name: Write job summary
         id: summary
         run: |
@@ -263,7 +323,7 @@ jobs:
 
       - name: Clean up keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload-keystore.jks"
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/keystore-check.zip"
 
     outputs:
       version: ${{ steps.summary.outputs.APP_VERSION }}
