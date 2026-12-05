@@ -1,47 +1,12 @@
-import React, { useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  Modal,
-  FlatList,
-  TextInput,
-  TouchableOpacity,
-  ActivityIndicator,
-  Image,
-  Share,
-  Clipboard,
-  StyleSheet,
-  Platform,
-} from "react-native";
-import {
-  SafeAreaProvider,
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import React, { useState, useEffect, useRef } from "react";
+import { Share, Clipboard } from "react-native";
 import Toast from "react-native-toast-message";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "../contexts/ThemeContext";
-import FastImage from "./FastImage";
-import UserMultiSelectPicker from "./UserMultiSelectPicker";
+import ShareSheetLayout from "./ShareSheetLayout";
 import { getConversations, sharePostToChat, isRequestCanceled } from "../services/api/Api";
 import { generatePostSlug } from "../utils/slugify";
 
-const GROUP_AVATAR = require("../assets/chat.jpg");
-
 const MAX_TARGETS = 20;
-
-const getConversationDisplay = (conversation) => {
-  if (conversation.type === "group") {
-    return { name: conversation.name, avatarUrl: null, isGroup: true };
-  }
-  const participant = conversation.participants?.[0];
-  return {
-    name: participant?.profile_name || participant?.username || "",
-    avatarUrl: participant?.avatar_url || null,
-    isGroup: false,
-  };
-};
 
 const buildPostUrl = (post) => {
   const author = post?.anonymous ? "anonymous" : post?.author?.username;
@@ -56,9 +21,7 @@ const buildPostUrl = (post) => {
  * or hand the link to the OS share intent (iOS/Android) for other apps.
  */
 const SharePostModal = ({ visible, post, onClose }) => {
-  const { theme } = useTheme();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -66,13 +29,25 @@ const SharePostModal = ({ visible, post, onClose }) => {
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef(null);
 
   useEffect(() => {
-    if (!visible) return;
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!visible) {
+      setCopied(false);
+      return undefined;
+    }
     const controller = new AbortController();
     setSelectedIds([]);
     setSelectedUsers([]);
     setNote("");
+    setCopied(false);
     setLoading(true);
     getConversations({ signal: controller.signal })
       .then((res) => {
@@ -94,7 +69,7 @@ const SharePostModal = ({ visible, post, onClose }) => {
     return () => {
       controller.abort();
     };
-  }, [visible]);
+  }, [visible, t]);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) =>
@@ -165,6 +140,12 @@ const SharePostModal = ({ visible, post, onClose }) => {
   const handleCopyLink = async () => {
     if (!post) return;
     Clipboard.setString(buildPostUrl(post));
+    setCopied(true);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copiedTimerRef.current = null;
+    }, 2000);
     Toast.show({
       type: "success",
       text1: t("sharePost.copied", "Đã sao chép liên kết"),
@@ -172,226 +153,26 @@ const SharePostModal = ({ visible, post, onClose }) => {
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      {/* RN's Modal is a separate native window, so safe-area-context needs
-          its own provider in here - otherwise the insets come back 0 and the
-          header rides up under the status bar. */}
-      <SafeAreaProvider>
-        <SafeAreaView
-          style={[styles.container, { backgroundColor: theme.background }]}
-          edges={["top", "bottom"]}
-        >
-          <View style={[styles.header, { borderBottomColor: theme.border }]}>
-            <TouchableOpacity onPress={onClose} style={styles.headerButton}>
-              <Ionicons name="close" size={24} color={theme.text} />
-            </TouchableOpacity>
-            <Text style={[styles.headerTitle, { color: theme.text }]}>
-              {t("sharePost.title", "Chia sẻ bài viết")}
-            </Text>
-            <TouchableOpacity
-              onPress={handleSend}
-              style={styles.headerButton}
-              disabled={totalSelected === 0 || sending}
-            >
-              {sending ? (
-                <ActivityIndicator size="small" color={theme.primary} />
-              ) : (
-                <Text
-                  style={[
-                    styles.sendText,
-                    {
-                      color:
-                        totalSelected === 0 ? theme.placeholder : theme.primary,
-                    },
-                  ]}
-                >
-                  {t("chatConversation.send", "Gửi")}
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {/* Option 2: hand the link to other apps via the OS share intent. */}
-          <View style={[styles.externalRow, { borderBottomColor: theme.border }]}>
-            <TouchableOpacity
-              style={[styles.externalButton, { backgroundColor: theme.iconBackground }]}
-              onPress={handleNativeShare}
-            >
-              <Ionicons name="share-outline" size={20} color={theme.text} />
-              <Text style={[styles.externalLabel, { color: theme.text }]}>
-                {t("sharePost.toOtherApps", "Ứng dụng khác")}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.externalButton, { backgroundColor: theme.iconBackground }]}
-              onPress={handleCopyLink}
-            >
-              <Ionicons name="link-outline" size={20} color={theme.text} />
-              <Text style={[styles.externalLabel, { color: theme.text }]}>
-                {t("sharePost.copyLink", "Sao chép liên kết")}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Option 1: quick message to friends. */}
-          <View style={styles.searchWrapper}>
-            <Text style={[styles.sectionLabel, { color: theme.subText }]}>
-              {t("sharePost.viaMessage", "Gửi qua tin nhắn")}
-            </Text>
-            <UserMultiSelectPicker
-              selected={selectedUsers}
-              onChange={setSelectedUsers}
-              placeholder={t("sharePost.searchPeople", "Tìm người để chia sẻ...")}
-            />
-          </View>
-
-          {loading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={theme.primary} />
-            </View>
-          ) : (
-            <FlatList
-              data={conversations}
-              keyExtractor={(item) => String(item.id)}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: 16 }}
-              initialNumToRender={12}
-              maxToRenderPerBatch={10}
-              windowSize={5}
-              updateCellsBatchingPeriod={50}
-              removeClippedSubviews={Platform.OS === "android"}
-              getItemLayout={(_, index) => ({
-                length: 64,
-                offset: 64 * index,
-                index,
-              })}
-              renderItem={({ item }) => {
-                const { name, avatarUrl, isGroup } = getConversationDisplay(item);
-                const selected = selectedIds.includes(item.id);
-                return (
-                  <TouchableOpacity
-                    style={styles.row}
-                    activeOpacity={0.6}
-                    onPress={() => toggleSelect(item.id)}
-                  >
-                    {isGroup ? (
-                      <Image source={GROUP_AVATAR} style={styles.avatar} />
-                    ) : avatarUrl ? (
-                      <FastImage source={{ uri: avatarUrl }} style={styles.avatar} />
-                    ) : (
-                      <View
-                        style={[
-                          styles.avatar,
-                          styles.avatarFallback,
-                          { backgroundColor: theme.border },
-                        ]}
-                      >
-                        <Ionicons name="person" size={20} color={theme.subText} />
-                      </View>
-                    )}
-                    <Text
-                      style={[styles.rowName, { color: theme.text }]}
-                      numberOfLines={1}
-                    >
-                      {name}
-                    </Text>
-                    <Ionicons
-                      name={selected ? "checkmark-circle" : "ellipse-outline"}
-                      size={22}
-                      color={selected ? theme.primary : theme.border}
-                    />
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          )}
-
-          <View
-            style={[
-              styles.noteWrapper,
-              { borderTopColor: theme.border, paddingBottom: insets.bottom ? 8 : 12 },
-            ]}
-          >
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              maxLength={1000}
-              placeholder={t("sharePost.notePlaceholder", "Thêm lời nhắn...")}
-              placeholderTextColor={theme.placeholder}
-              style={[
-                styles.noteInput,
-                {
-                  backgroundColor: theme.iconBackground,
-                  color: theme.text,
-                },
-              ]}
-            />
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+    <ShareSheetLayout
+      visible={visible}
+      onClose={onClose}
+      title={t("sharePost.title", "Chia sẻ bài viết")}
+      onSend={handleSend}
+      sending={sending}
+      totalSelected={totalSelected}
+      onNativeShare={handleNativeShare}
+      onCopyLink={handleCopyLink}
+      copied={copied}
+      conversations={conversations}
+      loading={loading}
+      selectedIds={selectedIds}
+      onToggleSelect={toggleSelect}
+      selectedUsers={selectedUsers}
+      onChangeSelectedUsers={setSelectedUsers}
+      note={note}
+      onChangeNote={setNote}
+    />
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerButton: { minWidth: 44 },
-  headerTitle: { fontSize: 17, fontWeight: "600" },
-  sendText: { fontSize: 16, fontWeight: "600", textAlign: "right" },
-  externalRow: {
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  externalButton: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  externalLabel: { fontSize: 15, fontWeight: "500" },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    paddingHorizontal: 16,
-    marginBottom: 6,
-  },
-  searchWrapper: { paddingTop: 12 },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  avatar: { width: 44, height: 44, borderRadius: 22, marginRight: 12 },
-  avatarFallback: { justifyContent: "center", alignItems: "center" },
-  rowName: { flex: 1, fontSize: 16, fontWeight: "500" },
-  noteWrapper: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  noteInput: {
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    fontSize: 15,
-  },
-});
 
 export default SharePostModal;

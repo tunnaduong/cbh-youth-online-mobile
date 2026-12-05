@@ -428,7 +428,12 @@ const RedditCommentComposer = React.forwardRef(
           backgroundColor: isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)",
         },
         link: { color: theme.primary },
-        mentionUser: { color: "#22c55e", backgroundColor: "transparent" },
+        mentionHere: {
+          color: isDarkMode ? "#93c5fd" : "#1d4ed8",
+          fontWeight: "700",
+          backgroundColor: "transparent",
+        },
+        mentionUser: { color: "#22c55e", fontWeight: "700", backgroundColor: "transparent" },
         // Used by commentMarkdownParser for ||spoiler|| spans.
         mentionReport: {
           color: theme.text,

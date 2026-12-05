@@ -318,7 +318,12 @@ const Comment = React.memo(React.forwardRef(
                 </View>
               ) : (
                 !!content && (
-                  <MentionText style={{ flexShrink: 1, color: theme.text }} mentions={comment.mentions} onMentionPress={(u) => navigation.navigate("ProfileScreen", { username: u })}>
+                  <MentionText
+                    style={{ flexShrink: 1, color: theme.text }}
+                    mentions={comment.mentions}
+                    enableAiCommands
+                    onMentionPress={(u) => navigation.navigate("ProfileScreen", { username: u })}
+                  >
                     {String(content)}
                   </MentionText>
                 )

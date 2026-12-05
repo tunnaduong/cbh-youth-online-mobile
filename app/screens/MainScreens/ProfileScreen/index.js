@@ -1489,6 +1489,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           right={
             <LiquidButtonGroup
               size={44}
+              scrollY={scrollY}
               actions={
                 isCurrentUser
                   ? [

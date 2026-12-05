@@ -102,11 +102,11 @@ export function commentMarkdownParser(input) {
         claim(m.index, m.index + m[0].length);
       }
 
-      // Highlight leading /ai or /summary slash commands in green like mentions/chat
+      // Highlight leading /ai or /summary slash commands like chat (blue + bold)
       if (lineStart === 0) {
         const cmdMatch = work.match(/^\/(ai|summary)(?=\s|$)/i);
         if (cmdMatch) {
-          add("mention-user", 0, cmdMatch[0].length);
+          add("mention-here", 0, cmdMatch[0].length);
           claim(0, cmdMatch[0].length);
         }
       }
