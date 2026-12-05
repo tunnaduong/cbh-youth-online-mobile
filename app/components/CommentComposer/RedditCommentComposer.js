@@ -37,6 +37,7 @@ import {
 } from "../GlassModules";
 import FastImage from "../FastImage";
 import MentionSuggestions from "../MentionSuggestions";
+import SlashCommandSuggestions from "../SlashCommandSuggestions";
 import { PasteInputComponent, imageFilesFromPaste } from "../../utils/pastedImages";
 import {
   continueListOnEnter,
@@ -130,6 +131,8 @@ const RedditCommentComposer = React.forwardRef(
       mentionSuggestions = [],
       mentionSuggestionsLoading = false,
       onSelectMention,
+      slashSuggestions = [],
+      onSelectSlashCommand,
       keyboardHeight = 0,
       maxMediaCount = 10,
     },
@@ -425,7 +428,12 @@ const RedditCommentComposer = React.forwardRef(
           backgroundColor: isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)",
         },
         link: { color: theme.primary },
-        mentionUser: { color: "#22c55e", backgroundColor: "transparent" },
+        mentionHere: {
+          color: isDarkMode ? "#93c5fd" : "#1d4ed8",
+          fontWeight: "700",
+          backgroundColor: "transparent",
+        },
+        mentionUser: { color: "#22c55e", fontWeight: "700", backgroundColor: "transparent" },
         // Used by commentMarkdownParser for ||spoiler|| spans.
         mentionReport: {
           color: theme.text,
@@ -628,13 +636,21 @@ const RedditCommentComposer = React.forwardRef(
           />
         ) : null}
 
-        {/* Mention suggestions float directly above the composer card */}
+        {/* Mention & slash command suggestions float directly above the composer card */}
         {(mentionSuggestions.length > 0 || mentionSuggestionsLoading) && (
           <View style={styles.mentionWrap}>
             <MentionSuggestions
               suggestions={mentionSuggestions}
               onSelect={onSelectMention}
               loading={mentionSuggestionsLoading}
+            />
+          </View>
+        )}
+        {slashSuggestions.length > 0 && (
+          <View style={styles.mentionWrap}>
+            <SlashCommandSuggestions
+              suggestions={slashSuggestions}
+              onSelect={onSelectSlashCommand}
             />
           </View>
         )}

@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { LinearGradient } from "expo-linear-gradient";
 import { AndroidGlassBackdrop } from "./GlassModules";
 import { openInAppBrowser } from "../utils/externalLink";
+import { getWrappedYear, isWrappedSeason } from "../utils/wrappedSeason";
 
 const { width } = Dimensions.get("window");
 const GRID_GAP = 10;
@@ -240,15 +241,19 @@ const Sidebar = ({
         bg: isDarkMode ? "rgba(16, 185, 129, 0.16)" : "#ECFDF5",
         onPress: () => navigation.navigate("MainScreens", { screen: "Explore" }),
       },
-      {
-        id: "wrapped",
-        icon: "sparkles",
-        title: t("sidebar.wrapped", "Wrapped 2026"),
-        subtitle: t("sidebar.wrappedSubtitle", "Nhìn lại 2026"),
-        color: "#6366F1",
-        bg: isDarkMode ? "rgba(99, 102, 241, 0.18)" : "#EEF2FF",
-        onPress: () => navigation.navigate("WrappedScreen"),
-      },
+      ...(isWrappedSeason()
+        ? [
+            {
+              id: "wrapped",
+              icon: "sparkles",
+              title: t("sidebar.wrapped", { year: getWrappedYear(), defaultValue: `Wrapped ${getWrappedYear()}` }),
+              subtitle: t("sidebar.wrappedSubtitle", { year: getWrappedYear(), defaultValue: `Nhìn lại ${getWrappedYear()}` }),
+              color: "#6366F1",
+              bg: isDarkMode ? "rgba(99, 102, 241, 0.18)" : "#EEF2FF",
+              onPress: () => navigation.navigate("WrappedScreen"),
+            },
+          ]
+        : []),
       {
         id: "confession",
         icon: "mail",

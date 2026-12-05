@@ -14,6 +14,13 @@ export function getAiCommands(t) {
   ];
 }
 
+export function getCommentAiCommands(t) {
+  return [
+    { command: "/ai", label: "/ai", description: t("post.aiCommandDesc") },
+    { command: "/summary", label: "/summary", description: t("post.summaryCommandDesc") },
+  ];
+}
+
 // Inline command palette rendered above the input bar, mirroring
 // MentionSuggestions' layout/positioning conventions.
 const SlashCommandSuggestions = ({ suggestions, onSelect }) => {
@@ -74,7 +81,7 @@ const keepIfEmpty = (prev) => (prev.length ? [] : prev);
 // useSlashCommandInput – shows the palette whenever the composer content
 // starts with "/" (and nothing else yet distinguishes a full command),
 // and lets a selection replace the leading token with "<command> ".
-export const useSlashCommandInput = ({ value, onChange }) => {
+export const useSlashCommandInput = ({ value, onChange, commands }) => {
   const { t } = useTranslation();
   const [suggestions, setSuggestions] = useState([]);
 
@@ -88,10 +95,11 @@ export const useSlashCommandInput = ({ value, onChange }) => {
       }
 
       const query = text.slice(1).toLowerCase();
-      const matches = getAiCommands(t).filter((c) => c.command.slice(1).startsWith(query));
+      const list = commands || getAiCommands(t);
+      const matches = list.filter((c) => c.command.slice(1).startsWith(query));
       setSuggestions(matches);
     },
-    [onChange, t]
+    [onChange, t, commands]
   );
 
   const handleSelect = useCallback(

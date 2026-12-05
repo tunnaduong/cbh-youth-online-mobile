@@ -15,26 +15,31 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
+import { getWrappedYear, isWrappedSeason } from "../../../utils/wrappedSeason";
 
 const NUM_COLUMNS = 3;
 const CARD_GAP = 8;
 
 const FEATURE_CARDS = [
-  {
-    id: "wrapped",
-    titleKey: "exploreScreen.wrapped",
-    descKey: "exploreScreen.wrappedDesc",
-    defaultTitle: "Wrapped 2026",
-    defaultDesc: "Nhìn lại một năm cùng Chuyên Biên Hòa Online",
-    icon: "sparkles",
-    watermarkIcon: "sparkles-outline",
-    color: "#6366F1",
-    lightBg: "#EEF2FF",
-    lightBorder: "#E0E7FF",
-    darkBg: "#1A1B3A",
-    darkBorder: "#2E3168",
-    route: "WrappedScreen",
-  },
+  ...(isWrappedSeason()
+    ? [
+        {
+          id: "wrapped",
+          titleKey: "exploreScreen.wrapped",
+          descKey: "exploreScreen.wrappedDesc",
+          defaultTitle: `Wrapped ${getWrappedYear()}`,
+          defaultDesc: `Nhìn lại một năm ${getWrappedYear()} cùng Chuyên Biên Hòa Online`,
+          icon: "sparkles",
+          watermarkIcon: "sparkles-outline",
+          color: "#6366F1",
+          lightBg: "#EEF2FF",
+          lightBorder: "#E0E7FF",
+          darkBg: "#1A1B3A",
+          darkBorder: "#2E3168",
+          route: "WrappedScreen",
+        },
+      ]
+    : []),
   {
     id: "confession",
     titleKey: "exploreScreen.confession",
@@ -482,7 +487,7 @@ const ExploreScreen = ({ navigation, isTab = false, scrollTriggerRef }) => {
                           ]}
                           numberOfLines={2}
                         >
-                          {t(card.titleKey, card.defaultTitle)}
+                          {t(card.titleKey, { year: getWrappedYear(), defaultValue: card.defaultTitle })}
                         </Text>
                         <Text
                           style={[
@@ -491,7 +496,7 @@ const ExploreScreen = ({ navigation, isTab = false, scrollTriggerRef }) => {
                           ]}
                           numberOfLines={3}
                         >
-                          {t(card.descKey, card.defaultDesc)}
+                          {t(card.descKey, { year: getWrappedYear(), defaultValue: card.defaultDesc })}
                         </Text>
                       </View>
 

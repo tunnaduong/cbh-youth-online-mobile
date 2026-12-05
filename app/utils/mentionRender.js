@@ -28,7 +28,7 @@ export function preserveCodeBlocks(html) {
 // can actually be named "all". Posts don't have that feature, so "@all" in
 // a post is just an ordinary (never-valid) mention there and renders as
 // plain text like any other nonexistent username.
-export function linkifyMentionsInHtml(html, validMentions = null, { allowBroadcastMention = false } = {}) {
+export function linkifyMentionsInHtml(html, validMentions = null, { allowBroadcastMention = false, enableAiCommands = false } = {}) {
   if (!html) return html;
   // New format: server already rendered [@Profile Name](/username) as <a href="/username">@Profile Name</a>
   let result = html.replace(
@@ -48,5 +48,11 @@ export function linkifyMentionsInHtml(html, validMentions = null, { allowBroadca
     if (validMentions == null || !validMentions.has(username.toLowerCase())) return match;
     return `<a href="/${username}" class="mention-tag">@${username}</a>`;
   });
+  if (enableAiCommands) {
+    result = result.replace(/(<[^>]+>)|((?:^|>|\s)(\/(?:ai|summary))(?=\s|<|$|[.,!?:;]))/gi, (match, tag, _full, _cmd, offset, str) => {
+      if (tag) return tag;
+      return match.replace(/(\/(?:ai|summary))/i, '<span class="ai-command-tag">$1</span>');
+    });
+  }
   return preserveCodeBlocks(result);
 }

@@ -1,3 +1,5 @@
+import { getWrappedYear } from "../../../utils/wrappedSeason";
+
 export function formatWrappedNumber(rawValue, { compact = true, suffix = "" } = {}) {
   const num = Number(rawValue || 0);
   if (!Number.isFinite(num)) return "0";
@@ -55,7 +57,7 @@ export const SLIDE_GLOW_COLORS = {
 export function buildWrappedSlides(data, mode, t) {
   if (!data) return [];
 
-  const year = data.year || 2026;
+  const year = data.year || getWrappedYear();
   const countdown = data.exam_countdown || {
     days_remaining: 189,
     label: t("wrapped.examCountdownLabel", {
@@ -172,11 +174,12 @@ export function buildWrappedSlides(data, mode, t) {
       {
         id: "rhythm",
         theme: "rhythm",
-        eyebrow: t("wrapped.eyebrowRhythm", { defaultValue: "DANH HIỆU & NHỊP SỐNG 2026" }),
+        eyebrow: t("wrapped.eyebrowRhythm", { year, defaultValue: `DANH HIỆU & NHỊP SỐNG ${year}` }),
         persona: p.persona || {
           title: t("wrapped.memberSubtitleFull", { defaultValue: "Thành viên Chuyên Biên Hòa" }),
           subtitle: t("wrapped.defaultPersonaSub", {
-            defaultValue: "Một năm 2026 đáng nhớ trên diễn đàn học sinh CBH.",
+            year,
+            defaultValue: `Một năm ${year} đáng nhớ trên diễn đàn học sinh CBH.`,
           }),
           tag: `CBH ${year}`,
         },
@@ -263,7 +266,8 @@ export function buildWrappedSlides(data, mode, t) {
     {
       id: "messages",
       theme: "messages",
-      eyebrow: t("wrapped.eyebrowCommunityMessages", { defaultValue: "NHỊP ĐẬP TRÒ CHUYỆN 2026" }),
+      year,
+      eyebrow: t("wrapped.eyebrowCommunityMessages", { year, defaultValue: `NHỊP ĐẬP TRÒ CHUYỆN ${year}` }),
       stats: [
         {
           value: c.total_messages || 0,
@@ -314,7 +318,8 @@ export function buildWrappedSlides(data, mode, t) {
     {
       id: "top-post",
       theme: "top-post",
-      eyebrow: t("wrapped.eyebrowCommunityTopPost", { defaultValue: "BÀI VIẾT NHIỀU VIEW NHẤT 2026" }),
+      year,
+      eyebrow: t("wrapped.eyebrowCommunityTopPost", { year, defaultValue: `BÀI VIẾT NHIỀU VIEW NHẤT ${year}` }),
       post: c.top_post || null,
       engagedPost: c.top_engaged_post || null,
       totalPostViews: c.total_views || 0,
@@ -338,7 +343,8 @@ export function buildWrappedSlides(data, mode, t) {
     {
       id: "rhythm",
       theme: "rhythm",
-      eyebrow: t("wrapped.eyebrowCommunityRhythm", { defaultValue: "DẤU ẤN CỘNG ĐỒNG 2026" }),
+      year,
+      eyebrow: t("wrapped.eyebrowCommunityRhythm", { year, defaultValue: `DẤU ẤN CỘNG ĐỒNG ${year}` }),
       isCommunity: true,
       persona: {
         title: c.top_subforum

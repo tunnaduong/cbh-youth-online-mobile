@@ -534,9 +534,10 @@ const WrappedCard = forwardRef(({ slide, width = 320, height, compact = false, o
               <View style={[styles.footnotePill, { marginTop: s(18) }]}>
                 <Text numberOfLines={2} style={styles.footnoteText}>
                   {t("wrapped.chatBuddy", {
+                    year: slide.year || "",
                     name: slide.partner.profile_name,
                     count: formatExactNumber(slide.partner.messages_count),
-                    defaultValue: `Cạ cứng chat 2026: ${slide.partner.profile_name} (${formatExactNumber(
+                    defaultValue: `Cạ cứng chat ${slide.year || ""}: ${slide.partner.profile_name} (${formatExactNumber(
                       slide.partner.messages_count
                     )} tin)`,
                   })}

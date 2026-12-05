@@ -16,13 +16,13 @@
  */
 export const BETA_FEATURES = {
   /** Android 11+ chat bubbles (Settings toggle, "Open in bubble" menu, native push bubble hook). */
-  bubbleChat: 0,
+  bubbleChat: 1,
   /** Android battery-optimization startup auto-prompt and Settings rows. */
-  batteryOptimization: 0,
+  batteryOptimization: 1,
   /** WebRTC video calls (header video button, video callback, camera/video call flows; voice calls stay enabled). */
-  videoCall: 0,
+  videoCall: 1,
   /** User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service). */
-  otaRollback: 0,
+  otaRollback: 1,
 };
 
 /**

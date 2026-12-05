@@ -55,6 +55,7 @@ import MentionText from "../../../components/MentionText";
 import RenderHTML, { HTMLContentModel, HTMLElementModel, TNodeChildrenRenderer } from "react-native-render-html";
 import { linkifyMentionsInHtml } from "../../../utils/mentionRender";
 import { useMentionInput } from "../../../components/MentionSuggestions";
+import { getCommentAiCommands, useSlashCommandInput } from "../../../components/SlashCommandSuggestions";
 import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import CustomLoading from "../../../components/CustomLoading";
@@ -237,7 +238,7 @@ const Comment = React.memo(React.forwardRef(
                     contentWidth={contentWidth - 90 - level * 20}
                     source={{
                       html: formatSpoilersInHtml(
-                        linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true }),
+                        linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true, enableAiCommands: true }),
                       ),
                     }}
                     customHTMLElementModels={commentHTMLElementModels}
@@ -264,6 +265,7 @@ const Comment = React.memo(React.forwardRef(
                     baseStyle={{ fontSize: 14, color: theme.text }}
                     classesStyles={{
                       "mention-tag": { color: "#22c55e", fontWeight: "600" },
+                      "ai-command-tag": { color: isDarkMode ? "#93c5fd" : "#1d4ed8", fontWeight: "700" },
                     }}
                     tagsStyles={{
                       h1: { fontSize: 20, fontWeight: "bold", marginVertical: 8, color: theme.text },
@@ -317,7 +319,12 @@ const Comment = React.memo(React.forwardRef(
                 </View>
               ) : (
                 !!content && (
-                  <MentionText style={{ flexShrink: 1, color: theme.text }} mentions={comment.mentions} onMentionPress={(u) => navigation.navigate("ProfileScreen", { username: u })}>
+                  <MentionText
+                    style={{ flexShrink: 1, color: theme.text }}
+                    mentions={comment.mentions}
+                    enableAiCommands
+                    onMentionPress={(u) => navigation.navigate("ProfileScreen", { username: u })}
+                  >
                     {String(content)}
                   </MentionText>
                 )
@@ -502,6 +509,32 @@ const PostScreen = ({ route, navigation }) => {
   const activeSuggestions = editingCommentId ? editSuggestions : commentSuggestions;
   const activeSuggestionsLoading = editingCommentId ? editSuggestionsLoading : commentSuggestionsLoading;
   const onSelectActiveMention = editingCommentId ? onSelectEditMention : onSelectCommentMention;
+
+  const commentAiCommands = React.useMemo(() => getCommentAiCommands(t), [t]);
+  const {
+    slashProps: commentSlashProps,
+    suggestions: commentSlashSuggestions,
+    onSelectCommand: onSelectCommentSlash,
+  } = useSlashCommandInput({
+    value: commentText,
+    onChange: (text) => {
+      latestCommentRef.current = text;
+      setCommentText(text);
+    },
+    commands: commentAiCommands,
+  });
+  const {
+    slashProps: editSlashProps,
+    suggestions: editSlashSuggestions,
+    onSelectCommand: onSelectEditSlash,
+  } = useSlashCommandInput({
+    value: editingCommentText,
+    onChange: setEditingCommentText,
+    commands: commentAiCommands,
+  });
+
+  const activeSlashSuggestions = editingCommentId ? editSlashSuggestions : commentSlashSuggestions;
+  const onSelectActiveSlashCommand = editingCommentId ? onSelectEditSlash : onSelectCommentSlash;
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
@@ -1723,6 +1756,7 @@ const PostScreen = ({ route, navigation }) => {
               onChangeText={(text) => {
                 if (!editingCommentId) latestCommentRef.current = text;
                 (editingCommentId ? editMentionProps.onChangeText : commentMentionProps.onChangeText)(text);
+                (editingCommentId ? editSlashProps.onChangeText : commentSlashProps.onChangeText)(text);
               }}
               placeholderText={t("post.joinConversation")}
               onSubmit={onSubmit}
@@ -1747,6 +1781,8 @@ const PostScreen = ({ route, navigation }) => {
               mentionSuggestions={activeSuggestions}
               mentionSuggestionsLoading={activeSuggestionsLoading}
               onSelectMention={onSelectActiveMention}
+              slashSuggestions={activeSlashSuggestions}
+              onSelectSlashCommand={onSelectActiveSlashCommand}
               keyboardHeight={keyboardHeight}
               maxMediaCount={MAX_COMMENT_IMAGES}
             />
@@ -1783,6 +1819,7 @@ const PostScreen = ({ route, navigation }) => {
               onChangeText={(text) => {
                 if (!editingCommentId) latestCommentRef.current = text;
                 (editingCommentId ? editMentionProps.onChangeText : commentMentionProps.onChangeText)(text);
+                (editingCommentId ? editSlashProps.onChangeText : commentSlashProps.onChangeText)(text);
               }}
               placeholderText={t("post.joinConversation")}
               onSubmit={onSubmit}
@@ -1807,6 +1844,8 @@ const PostScreen = ({ route, navigation }) => {
               mentionSuggestions={activeSuggestions}
               mentionSuggestionsLoading={activeSuggestionsLoading}
               onSelectMention={onSelectActiveMention}
+              slashSuggestions={activeSlashSuggestions}
+              onSelectSlashCommand={onSelectActiveSlashCommand}
               keyboardHeight={keyboardHeight}
               maxMediaCount={MAX_COMMENT_IMAGES}
             />
