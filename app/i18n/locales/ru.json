@@ -704,6 +704,8 @@
     "replyingTo": "Ответ пользователю {{username}}...",
     "commentPlaceholder": "Написать комментарий...",
     "joinConversation": "Присоединиться к обсуждению",
+    "aiCommandDesc": "Спросить Yoyo AI об этом посте или комментарии",
+    "summaryCommandDesc": "Кратко пересказать пост и комментарии",
     "replyingToPrefix": "Ответ",
     "commentingOnPrefix": "Комментарий к",
     "showFullPost": "Показать весь пост",

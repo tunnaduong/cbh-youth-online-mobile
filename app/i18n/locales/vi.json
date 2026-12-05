@@ -684,6 +684,8 @@
     "replyingTo": "Đang trả lời bình luận của {{username}}...",
     "commentPlaceholder": "Viết bình luận...",
     "joinConversation": "Tham gia cuộc trò chuyện",
+    "aiCommandDesc": "Hỏi Yoyo AI về bài viết hoặc bình luận này",
+    "summaryCommandDesc": "Tóm tắt nội dung bài viết và các bình luận",
     "replyingToPrefix": "Đang trả lời",
     "commentingOnPrefix": "Bình luận về",
     "showFullPost": "Hiển thị toàn bộ bài viết",

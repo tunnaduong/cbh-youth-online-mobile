@@ -694,6 +694,8 @@
     "replyingTo": "Replying to {{username}}...",
     "commentPlaceholder": "Write a comment...",
     "joinConversation": "Join the conversation",
+    "aiCommandDesc": "Ask Yoyo AI about this post or comment",
+    "summaryCommandDesc": "Summarize this post and its comments",
     "replyingToPrefix": "Replying to",
     "commentingOnPrefix": "Commenting on",
     "showFullPost": "Show full post",
