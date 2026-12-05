@@ -23,6 +23,7 @@ import { styles } from "./styles";
 import { SwipeableMessage } from "./SwipeableMessage";
 import { ReactionBadge } from "./ReactionBadge";
 import { MultiAttachmentGrid } from "./MultiAttachmentGrid";
+import AiTypewriterText from "./AiTypewriterText";
 
 // A single message bubble (everything renderMessage used to build inline for
 // item.type === "message"). Split into its own React.memo'd component -
@@ -638,7 +639,16 @@ const MessageRow = React.memo(({
                   navigation.navigate("ProfileScreen", { username })
                 }
               >
-                {item.content}
+                {item.sender?.is_ai && !item.is_recalled ? (
+                  <AiTypewriterText
+                    content={item.content}
+                    messageId={item.id}
+                    createdAt={item.created_at}
+                    renderText={(visibleText) => visibleText}
+                  />
+                ) : (
+                  item.content
+                )}
               </MentionText>
             ) : null}
             {linkPreviewUrl ? (
