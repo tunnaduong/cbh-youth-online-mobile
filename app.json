@@ -2,7 +2,7 @@
   "expo": {
     "name": "CBH Online",
     "slug": "cbh-youth-online-mobile",
-    "version": "6.8.1",
+    "version": "6.8.2",
     "projectId": "172eec8c-8c58-453c-a375-258412496e09",
     "orientation": "default",
     "icon": "./app/assets/icon.png",
@@ -235,6 +235,8 @@
             "buildReactNativeFromSource": true
           },
           "android": {
+            "compileSdkVersion": 37,
+            "targetSdkVersion": 37,
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
           }

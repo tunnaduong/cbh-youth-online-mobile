@@ -238,7 +238,7 @@ const Comment = React.memo(React.forwardRef(
                     contentWidth={contentWidth - 90 - level * 20}
                     source={{
                       html: formatSpoilersInHtml(
-                        linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true }),
+                        linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true, enableAiCommands: true }),
                       ),
                     }}
                     customHTMLElementModels={commentHTMLElementModels}
@@ -265,6 +265,7 @@ const Comment = React.memo(React.forwardRef(
                     baseStyle={{ fontSize: 14, color: theme.text }}
                     classesStyles={{
                       "mention-tag": { color: "#22c55e", fontWeight: "600" },
+                      "ai-command-tag": { color: isDarkMode ? "#93c5fd" : "#1d4ed8", fontWeight: "700" },
                     }}
                     tagsStyles={{
                       h1: { fontSize: 20, fontWeight: "bold", marginVertical: 8, color: theme.text },
