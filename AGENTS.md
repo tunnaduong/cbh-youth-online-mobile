@@ -175,7 +175,6 @@ must be gated behind a `0` / `1` prop in `BETA_FEATURES`
 | `bubbleChat` | `1` | Android 11+ chat bubbles (Settings + conversation menu + native hook) |
 | `batteryOptimization` | `1` | Android battery-optimization startup prompt & Settings rows |
 | `videoCall` | `1` | WebRTC video calling UI/flows (voice calling stays enabled) |
-| `otaRollback` | `1` | User-triggered OTA rollback to embedded bundle (Settings → App Updates UI & service) |
 
 ---
 

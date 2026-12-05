@@ -13,6 +13,9 @@
     "otaRetry": "Cài lại",
     "otaDownloading": "Đang tải bản cập nhật sửa lỗi...",
     "otaApplying": "Đang khởi động lại với bản mới...",
+    "otaRollback": "Về bản gốc",
+    "otaRollingBack": "Đang khôi phục về bản gốc...",
+    "otaRollbackFailed": "Không thể khôi phục về bản gốc. Hãy kiểm tra kết nối mạng.",
     "otaWait": "Ứng dụng sẽ tự mở lại khi xong. Đừng tắt ứng dụng."
   },
   "time": {
