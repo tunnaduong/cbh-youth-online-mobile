@@ -29,6 +29,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
 import { submitConfession } from "../../../services/api/Api";
 import { apiErrorMessage } from "../../../utils/apiMessage";
+import { collectMobileTelemetry } from "../../../utils/clientTelemetry";
 import { openInAppBrowser } from "../../../utils/externalLink";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -68,6 +69,7 @@ export default function ConfessionScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef(null);
+  const openedAtRef = useRef(Date.now());
   const { theme, isDarkMode } = useTheme();
   const { t } = useTranslation();
 
@@ -142,6 +144,16 @@ export default function ConfessionScreen({ navigation }) {
       formData.append("category", category);
       formData.append("content", trimmed);
       formData.append("platform", Platform.OS === "ios" ? "ios" : "android");
+      const { deviceInfo, clientMeta } = await collectMobileTelemetry({
+        screenName: "ConfessionScreen",
+        openedAt: openedAtRef.current,
+      });
+      if (deviceInfo) {
+        formData.append("device_info", deviceInfo);
+      }
+      if (clientMeta) {
+        formData.append("client_meta", JSON.stringify(clientMeta));
+      }
       if (authorAlias.trim()) {
         formData.append("author_alias", authorAlias.trim());
       }

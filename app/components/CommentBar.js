@@ -17,7 +17,12 @@ import { useTheme } from "../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
 import { MarkdownTextInput } from "@expensify/react-native-live-markdown";
 import { PasteInputComponent, imageFilesFromPaste } from "../utils/pastedImages";
-import { LiquidGlassView, glassTint, androidGlassPerfProps } from "./GlassModules";
+import {
+  LiquidGlassView,
+  isIOS26Glass,
+  glassTint,
+  androidGlassPerfProps,
+} from "./GlassModules";
 
 const isIOS = Platform.OS === "ios";
 const isAndroid = Platform.OS === "android";
@@ -126,7 +131,7 @@ const CommentBar = React.forwardRef(
     ref
   ) => {
     const flat = variant === "flat";
-    const { theme, isDarkMode } = useTheme();
+    const { theme, isDarkMode, liquidGlassEnabled } = useTheme();
     const { t } = useTranslation();
     const mentionParser = React.useMemo(
       () => makeMentionParser(allowBroadcastMention, enableAiCommands),
@@ -149,6 +154,7 @@ const CommentBar = React.forwardRef(
     }, [value, baseInputHeight]);
     const useGlass =
       !!LiquidGlassView && !(isAndroid && androidTransparentPill) && !(isAndroid && forceNoGlass);
+    const useNativeIos26Glass = isIOS26Glass && useGlass && liquidGlassEnabled;
     // The pill's content must be real React children of <LiquidGlassView> for
     // the library to capture the backdrop correctly and composite them
     // crisply on top - not a sibling drawn over an absoluteFill glass layer
@@ -412,7 +418,15 @@ const CommentBar = React.forwardRef(
           </View>
         ) : null}
         <PillWrapper
-          {...(useGlass ? { variant: "clear", tintColor: glassTint(isDarkMode), borderRadius: 30, ...androidGlassPerfProps } : {})}
+          {...(useGlass
+            ? {
+                variant: isIOS26Glass ? "regular" : "clear",
+                interactive: isIOS26Glass,
+                tintColor: glassTint(isDarkMode),
+                borderRadius: 30,
+                ...androidGlassPerfProps,
+              }
+            : {})}
           style={[
             {
               flexDirection: "row",
@@ -424,9 +438,12 @@ const CommentBar = React.forwardRef(
                 : "rgba(255, 255, 255, 0.75)",
               borderRadius: 30, // floating pill shape
               padding: 4,
-              borderWidth: isAndroid && androidTransparentPill ? 0 : StyleSheet.hairlineWidth,
+              borderWidth:
+                useNativeIos26Glass || (isAndroid && androidTransparentPill)
+                  ? 0
+                  : StyleSheet.hairlineWidth,
               borderColor: theme.border,
-              overflow: "hidden",
+              overflow: useNativeIos26Glass ? "visible" : "hidden",
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 3 },
               shadowOpacity: 0.08,
@@ -446,7 +463,9 @@ const CommentBar = React.forwardRef(
         >
           <View
             style={{
-              backgroundColor: isIOS
+              backgroundColor: useNativeIos26Glass
+                ? "transparent"
+                : isIOS
                 ? "rgba(150,150,150,0.15)"
                 : isDarkMode
                 ? "rgba(255,255,255,0.05)"

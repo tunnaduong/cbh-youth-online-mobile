@@ -2,7 +2,7 @@
   "expo": {
     "name": "CBH Online",
     "slug": "cbh-youth-online-mobile",
-    "version": "6.7.7",
+    "version": "6.8.1",
     "projectId": "172eec8c-8c58-453c-a375-258412496e09",
     "orientation": "default",
     "icon": "./app/assets/icon.png",
@@ -153,7 +153,7 @@
       },
       "minNativeBuild": 1193
     },
-    "runtimeVersion": "7.5.0",
+    "runtimeVersion": "10.0.0",
     "updates": {
       "enabled": true,
       "url": "https://api.chuyenbienhoa.com/v1.0/ota/manifest",
@@ -161,7 +161,7 @@
       "fallbackToCacheTimeout": 0,
       "disableAntiBrickingMeasures": false,
       "requestHeaders": {
-        "expo-channel-name": "production"
+        "expo-channel-name": "preview"
       }
     },
     "plugins": [

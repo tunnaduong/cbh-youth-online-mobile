@@ -1823,7 +1823,10 @@ const PostItem = ({
             item?.author?.username && (
               <FastImage
                 source={{
-                  uri: `https://api.chuyenbienhoa.com/v1.0/users/${item.author.username}/avatar`,
+                  uri:
+                    item.author.avatar_url ||
+                    item.author.avatar ||
+                    `https://api.chuyenbienhoa.com/v1.0/users/${item.author.username}/avatar`,
                 }}
                 style={{ width: 40, height: 40, borderRadius: 30 }}
               />

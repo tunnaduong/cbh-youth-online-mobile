@@ -186,7 +186,7 @@ export const SavedAccountList = ({
                 ]}
               >
                 <FastImage
-                  source={{ uri: avatarUri(account.user.username) }}
+                  source={{ uri: account.user.avatar_url || avatarUri(account.user.username) }}
                   style={styles.avatarImage}
                 />
               </View>

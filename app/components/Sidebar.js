@@ -155,12 +155,17 @@ const Sidebar = ({
 }) => {
   const { signOut, username, profileName, userInfo } = useContext(AuthContext);
   const ownTheme = useOwnProfileTheme(username, isTab || !!isOpen);
-  const { theme, isDarkMode } = useTheme();
+  const { theme, isDarkMode, liquidGlassEnabled } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
-  const isCustomTabBar = true;
+  const isCustomTabBar = !(
+    Platform.OS === "ios" &&
+    !Platform.isPad &&
+    parseInt(String(Platform.Version), 10) >= 26 &&
+    liquidGlassEnabled
+  );
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollViewRef = useRef(null);
@@ -234,6 +239,15 @@ const Sidebar = ({
         color: "#10B981",
         bg: isDarkMode ? "rgba(16, 185, 129, 0.16)" : "#ECFDF5",
         onPress: () => navigation.navigate("MainScreens", { screen: "Explore" }),
+      },
+      {
+        id: "wrapped",
+        icon: "sparkles",
+        title: t("sidebar.wrapped", "Wrapped 2026"),
+        subtitle: t("sidebar.wrappedSubtitle", "Nhìn lại 2026"),
+        color: "#6366F1",
+        bg: isDarkMode ? "rgba(99, 102, 241, 0.18)" : "#EEF2FF",
+        onPress: () => navigation.navigate("WrappedScreen"),
       },
       {
         id: "confession",

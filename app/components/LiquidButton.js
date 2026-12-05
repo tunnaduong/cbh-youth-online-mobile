@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from "react";
 import {
+  Pressable,
   TouchableOpacity,
   View,
   StyleSheet,
   Animated,
 } from "react-native";
 import { useTheme } from "../contexts/ThemeContext";
-import { LiquidGlassView, glassTint, androidGlassPerfProps } from "./GlassModules";
+import {
+  LiquidGlassView,
+  isIOS26Glass,
+  glassTint,
+  androidGlassPerfProps,
+} from "./GlassModules";
 
 const SCROLL_GLASS_THRESHOLD = 20;
 
@@ -29,8 +35,10 @@ const LiquidButton = ({
   forceNoGlass = false,
   accessibilityLabel,
 }) => {
-  const { isDarkMode } = useTheme();
+  const { isDarkMode, liquidGlassEnabled } = useTheme();
   const defaultRadius = borderRadius ?? size / 2;
+  const usesIos26InteractiveGlass =
+    isIOS26Glass && !!LiquidGlassView && liquidGlassEnabled && !forceNoGlass;
 
   // At the very top of the screen (can't scroll up any further) the button
   // should blend into the transparent top bar with no glass surface at all,
@@ -70,6 +78,7 @@ const LiquidButton = ({
       width: size,
       height: size,
       borderRadius: defaultRadius,
+      overflow: usesIos26InteractiveGlass && showGlass ? "visible" : "hidden",
     },
     style,
   ];
@@ -91,7 +100,8 @@ const LiquidButton = ({
     if (LiquidGlassView && showGlass && !forceNoGlass) {
       return (
         <LiquidGlassView
-          variant="clear"
+          variant={isIOS26Glass ? "regular" : "clear"}
+          interactive={isIOS26Glass && !disabled}
           tintColor={backgroundColor ?? glassTint(isDarkMode)}
           borderRadius={defaultRadius}
           style={contentStyle}
@@ -136,6 +146,26 @@ const LiquidButton = ({
     }).start();
   };
 
+  // On iOS 26+ with real Liquid Glass enabled, let Apple's native interactive
+  // UIGlassEffect drive press/drag stretch, specular highlight, and spring-back
+  // without JS scale-down (0.92) or TouchableOpacity alpha fading fighting it.
+  if (usesIos26InteractiveGlass) {
+    return (
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={({ pressed }) => [
+          containerStyle,
+          pressed && !showGlass && { opacity: 0.65 },
+        ]}
+      >
+        {renderContent()}
+      </Pressable>
+    );
+  }
+
   return (
     <Animated.View style={[{ transform: [{ scale: scaleValue }] }, containerStyle]}>
       <TouchableOpacity
@@ -158,7 +188,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    overflow: "hidden",
     borderWidth: 0,
     borderColor: "transparent",
   },

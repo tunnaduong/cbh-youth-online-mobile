@@ -17,7 +17,12 @@ import { useNavigation } from "@react-navigation/native";
 import Toast from "react-native-toast-message";
 import { useTheme } from "../contexts/ThemeContext";
 import { useTranslation } from "react-i18next";
-import { LiquidGlassView, glassTint, androidGlassPerfProps } from "./GlassModules";
+import {
+  LiquidGlassView,
+  isIOS26Glass,
+  glassTint,
+  androidGlassPerfProps,
+} from "./GlassModules";
 
 const { width, height } = Dimensions.get("window");
 
@@ -41,6 +46,7 @@ const CustomTabBarButton = forwardRef(({ onPress, bottomOffset = 0, currentRoute
   const { t } = useTranslation();
 
   const isRealGlass = !!LiquidGlassView;
+  const useNativeIos26Glass = isIOS26Glass && isRealGlass && liquidGlassEnabled;
   // Glass turned off in Settings: LiquidGlassView renders a flat View, so the
   // green drop shadow on the wrapper bleeds around/through the circle.
   const flatGlass = isRealGlass && !liquidGlassEnabled;
@@ -184,15 +190,18 @@ const CustomTabBarButton = forwardRef(({ onPress, bottomOffset = 0, currentRoute
           {menuButtons.map((btn, i) => (
             <LiquidGlassView
               key={i}
-              variant="clear"
+              variant={isIOS26Glass ? "regular" : "clear"}
+              interactive={isIOS26Glass}
               tintColor={glassTint(isDarkMode)}
+              borderRadius={BTN_HEIGHT / 2}
               {...androidGlassPerfProps}
               style={[
                 styles.glassRow,
                 {
                   marginBottom: i < menuButtons.length - 1 ? BTN_GAP : 0,
-                  borderWidth: 0.5,
+                  borderWidth: useNativeIos26Glass ? 0 : 0.5,
                   borderColor: isDarkMode ? "rgba(255, 255, 255, 0.2)" : "rgba(0, 0, 0, 0.1)",
+                  overflow: useNativeIos26Glass ? "visible" : "hidden",
                   shadowColor: isDarkMode ? "rgba(0, 0, 0, 0.6)" : "rgba(0, 0, 0, 0.2)",
                   shadowOffset: { width: 0, height: 6 },
                   shadowOpacity: 1,
@@ -255,8 +264,9 @@ const CustomTabBarButton = forwardRef(({ onPress, bottomOffset = 0, currentRoute
       return (
         <Pressable style={[styles.buttonContainer, flatGlass && styles.noShadow]} onPress={handlePress}>
           <LiquidGlassView
-            variant="clear"
+            variant={isIOS26Glass ? "regular" : "clear"}
             tintColor={glassTint(isDarkMode)}
+            borderRadius={27}
             interactive
             {...androidGlassPerfProps}
             style={[

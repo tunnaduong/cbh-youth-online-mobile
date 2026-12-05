@@ -38,7 +38,11 @@ export const OTA_BACKUP_CREATED_AT_KEY = "ota_backup_created_at";
 export const OTA_BACKUP_IS_EMBEDDED_KEY = "ota_backup_is_embedded";
 // Set when the user explicitly rolls back to embedded; cleared once an OTA update is running.
 export const OTA_USER_ROLLED_BACK_KEY = "ota_user_rolled_back";
-// Keeps `-reupdate` on expo-channel-name so DatabaseLauncher's requestHeaders check still matches.
+// Tracks a rollback completed via directive so cold start on older iOS binaries can
+// recover if the embedded SQLite row still carries a legacy `<channel>-rollback` header.
+export const OTA_PENDING_ROLLBACK_KEY = "ota_pending_rollback";
+export const OTA_PENDING_ROLLBACK_CHANNEL_KEY = "ota_pending_rollback_channel";
+// Legacy key kept only for backward compatibility with older runtimes lacking setExtraParamAsync.
 export const OTA_FORCE_REUPDATE_CHANNEL_KEY = "ota_force_reupdate_channel";
 
 export const OTA_CHANNELS = {
@@ -258,10 +262,17 @@ export function syncNativeAndOtaBuild() {
 
     if (runtime.isEmbeddedLaunch) {
       clearStoredActiveOtaMetadata();
+      if (storage.contains(OTA_PENDING_ROLLBACK_KEY)) {
+        storage.delete(OTA_PENDING_ROLLBACK_KEY);
+      }
+      if (storage.contains(OTA_PENDING_ROLLBACK_CHANNEL_KEY)) {
+        storage.delete(OTA_PENDING_ROLLBACK_CHANNEL_KEY);
+      }
       return;
     }
 
-    if (storage.contains(OTA_USER_ROLLED_BACK_KEY)) {
+    const hasPendingRollback = storage.getBoolean(OTA_PENDING_ROLLBACK_KEY) === true;
+    if (!hasPendingRollback && storage.contains(OTA_USER_ROLLED_BACK_KEY)) {
       storage.delete(OTA_USER_ROLLED_BACK_KEY);
     }
 
@@ -364,7 +375,8 @@ export function setStartupCheckEnabled(enabled) {
  * Applies the request headers override so that expo-updates queries the server
  * with the active "expo-channel-name" header and persists across reboots.
  */
-export function applyChannelOverride(channel = getOtaChannel()) {
+export function applyChannelOverride(channel = getOtaChannel(), options = {}) {
+  const { allowWhileRolledBack = false } = options || {};
   if (__DEV__) {
     console.log(`[OTA] applyChannelOverride: Skipped (__DEV__ is true)`);
     return;
@@ -377,6 +389,24 @@ export function applyChannelOverride(channel = getOtaChannel()) {
     console.log(`[OTA] applyChannelOverride: Skipped (OTA disabled by user)`);
     return;
   }
+  try {
+    if (!allowWhileRolledBack && storage.getBoolean(OTA_PENDING_ROLLBACK_KEY) === true) {
+      console.log("[OTA] applyChannelOverride: Skipped while rollback is pending.");
+      return;
+    }
+    if (
+      !allowWhileRolledBack &&
+      isUserRolledBack() &&
+      getLiveUpdatesRuntime().isEmbeddedLaunch &&
+      channel !== getEmbeddedDefaultChannel()
+    ) {
+      if (typeof Updates.setUpdateRequestHeadersOverride === "function") {
+        Updates.setUpdateRequestHeadersOverride(null);
+      }
+      console.log("[OTA] applyChannelOverride: Keeping embedded headers while rolled back.");
+      return;
+    }
+  } catch {}
   let headerChannel = channel;
   try {
     if (storage.getBoolean(OTA_FORCE_REUPDATE_CHANNEL_KEY) === true && !channel.endsWith("-reupdate")) {
@@ -401,7 +431,7 @@ export function applyChannelOverride(channel = getOtaChannel()) {
           console.warn("[OTA] setUpdateRequestHeadersOverride promise rejected:", msg);
         });
       }
-      console.log(`[OTA] Applied channel request header: expo-channel-name="${channel}"`);
+      console.log(`[OTA] Applied channel request header: expo-channel-name="${headerChannel}"`);
     } else {
       console.warn("[OTA] Updates.setUpdateRequestHeadersOverride is not available on this platform.");
     }
@@ -428,10 +458,16 @@ export function setOtaChannel(channel) {
     if (storage.contains(OTA_FORCE_REUPDATE_CHANNEL_KEY)) {
       storage.delete(OTA_FORCE_REUPDATE_CHANNEL_KEY);
     }
+    if (storage.contains(OTA_PENDING_ROLLBACK_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_KEY);
+    }
+    if (storage.contains(OTA_PENDING_ROLLBACK_CHANNEL_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_CHANNEL_KEY);
+    }
   } catch (err) {
     console.warn("[OTA] Could not save OTA channel to storage:", err?.message);
   }
-  applyChannelOverride(target);
+  applyChannelOverride(target, { allowWhileRolledBack: true });
   return target;
 }
 
@@ -952,15 +988,14 @@ export function clearOtaBackup() {
 }
 
 /**
- * Rolls back the running OTA bundle to the embedded binary by temporarily setting
- * `expo-channel-name` to `<channel>-rollback`, which triggers the server to return
- * a `rollBackToEmbedded` directive for this request only.
+ * Rolls back the running OTA bundle to the embedded binary by signaling `rollback="1"`
+ * (and `launched_ms`) through `Expo-Extra-Params` (`Updates.setExtraParamAsync`), while
+ * clearing any runtime `expo-channel-name` override back to `null` (original embedded headers).
  *
- * `expo-updates` rejects runtime header overrides for keys not declared in build-time
- * `updates.requestHeaders` (only `expo-channel-name` is declared on shipped binaries),
- * so signaling via the channel suffix works on all installed builds without a rebuild.
- *
- * The override is always restored to the active channel before returning/reloading.
+ * Using `Expo-Extra-Params` instead of mutating `expo-channel-name` to `<channel>-rollback`
+ * prevents `UpdatesDatabase.addUpdate()` on iOS from poisoning the embedded row's `headers`
+ * column with `<channel>-rollback` (which otherwise made `LauncherSelectionPolicyFilterAware`
+ * reject the embedded update on reload and on every subsequent cold start).
  *
  * @returns {Promise<{ status: 'rolled_back' | 'disabled' | 'dev_mode' | 'already_embedded' | 'error', error?: string }>}
  */
@@ -986,7 +1021,9 @@ export async function rollbackOtaToEmbedded() {
     return { status: "disabled" };
   }
 
-  if (typeof Updates.setUpdateRequestHeadersOverride !== "function") {
+  const canUseExtraParams = typeof Updates.setExtraParamAsync === "function";
+  const canOverrideHeaders = typeof Updates.setUpdateRequestHeadersOverride === "function";
+  if (!canUseExtraParams && !canOverrideHeaders) {
     return {
       status: "error",
       error: "Phiên bản ứng dụng hiện tại không hỗ trợ khôi phục bản gốc.",
@@ -994,16 +1031,38 @@ export async function rollbackOtaToEmbedded() {
   }
 
   const channel = getOtaChannel();
-  const rollbackChannel = `${channel}-rollback`;
+  const launchedCommitMs =
+    runtime.createdAt?.getTime() ||
+    storage.getNumber(OTA_ACTIVE_CREATED_AT_KEY) ||
+    0;
+  let rollbackSucceeded = false;
 
   try {
-    // Signal rollback via `<channel>-rollback` in `expo-channel-name` (the only header key
-    // permitted by build-time `updates.requestHeaders`).
-    await Updates.setUpdateRequestHeadersOverride({
-      "expo-channel-name": rollbackChannel,
-    });
+    if (canUseExtraParams) {
+      if (canOverrideHeaders) {
+        try {
+          Updates.setUpdateRequestHeadersOverride(null);
+        } catch (hdrErr) {
+          console.warn("[OTA Rollback] Could not reset request headers override:", hdrErr?.message);
+        }
+      }
+      await Updates.setExtraParamAsync("reupdate", null);
+      await Updates.setExtraParamAsync("embedded_ms", null);
+      await Updates.setExtraParamAsync("rollback", "1");
+      if (launchedCommitMs > 0) {
+        await Updates.setExtraParamAsync("launched_ms", String(launchedCommitMs));
+      }
+      console.log(
+        `[OTA Rollback] Calling fetchUpdateAsync via Expo-Extra-Params (channel="${channel}", launched_ms=${launchedCommitMs})...`
+      );
+    } else {
+      const rollbackChannel = `${channel}-rollback`;
+      Updates.setUpdateRequestHeadersOverride({
+        "expo-channel-name": rollbackChannel,
+      });
+      console.log(`[OTA Rollback] Calling fetchUpdateAsync with legacy channel "${rollbackChannel}"...`);
+    }
 
-    console.log(`[OTA Rollback] Calling fetchUpdateAsync with channel "${rollbackChannel}"...`);
     const result = await Updates.fetchUpdateAsync();
     console.log("[OTA Rollback] fetchUpdateAsync result:", JSON.stringify({
       isNew: result?.isNew,
@@ -1012,16 +1071,21 @@ export async function rollbackOtaToEmbedded() {
 
     if (!result?.isRollBackToEmbedded) {
       console.warn("[OTA Rollback] Server/runtime did not apply rollBackToEmbedded directive.");
+      await logNativeUpdatesLogs();
       return {
         status: "error",
         error: "Không thể thực hiện rollback. Vui lòng thử lại sau.",
       };
     }
 
+    rollbackSucceeded = true;
+
     // Clear OTA metadata only after native expo-updates confirms the rollback directive.
     clearStoredActiveOtaMetadata();
     try {
       storage.set(OTA_USER_ROLLED_BACK_KEY, true);
+      storage.set(OTA_PENDING_ROLLBACK_KEY, true);
+      storage.set(OTA_PENDING_ROLLBACK_CHANNEL_KEY, channel);
       if (storage.contains(OTA_FORCE_REUPDATE_CHANNEL_KEY)) {
         storage.delete(OTA_FORCE_REUPDATE_CHANNEL_KEY);
       }
@@ -1037,13 +1101,110 @@ export async function rollbackOtaToEmbedded() {
     return { status: "rolled_back" };
   } catch (err) {
     console.error("[OTA Rollback] Error:", err?.message || err);
+    await logNativeUpdatesLogs();
     return { status: "error", error: err?.message || "Không thể thực hiện rollback." };
   } finally {
-    // Always restore the active channel header override before returning or reloading.
-    try {
-      applyChannelOverride(channel);
-    } catch {}
+    if (canUseExtraParams) {
+      try {
+        await Updates.setExtraParamAsync("rollback", null);
+        await Updates.setExtraParamAsync("launched_ms", null);
+      } catch {}
+    }
+    if (!rollbackSucceeded) {
+      try {
+        applyChannelOverride(channel, { allowWhileRolledBack: true });
+      } catch {}
+    } else if (!canUseExtraParams && canOverrideHeaders) {
+      try {
+        Updates.setUpdateRequestHeadersOverride(null);
+      } catch {}
+    }
   }
+}
+
+/**
+ * Completes a pending rollback on older iOS binaries whose embedded SQLite row was
+ * previously poisoned with a legacy `<channel>-rollback` header value.
+ *
+ * Called once on cold startup (fresh process where the in-memory embedded manifest has its
+ * original build commitTime < rollback commitTime in SQLite). If the app still launched the
+ * OTA instead of embedded, matching the poisoned header lets `Updates.reloadAsync()` switch
+ * directly into the embedded bundle.
+ */
+export async function completePendingRollbackIfNeeded() {
+  if (__DEV__ || !Updates.isEnabled) {
+    return { attempted: false };
+  }
+
+  let isPending = false;
+  let pendingChannel = getOtaChannel();
+  try {
+    isPending = storage.getBoolean(OTA_PENDING_ROLLBACK_KEY) === true;
+    const savedCh = storage.getString(OTA_PENDING_ROLLBACK_CHANNEL_KEY);
+    if (savedCh) {
+      pendingChannel = savedCh;
+    }
+  } catch {
+    return { attempted: false };
+  }
+
+  if (!isPending) {
+    return { attempted: false };
+  }
+
+  const runtime = getLiveUpdatesRuntime();
+  try {
+    if (storage.contains(OTA_PENDING_ROLLBACK_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_KEY);
+    }
+    if (storage.contains(OTA_PENDING_ROLLBACK_CHANNEL_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_CHANNEL_KEY);
+    }
+  } catch {}
+
+  if (runtime.isEmbeddedLaunch) {
+    return { attempted: false, alreadyEmbedded: true };
+  }
+
+  if (typeof Updates.setUpdateRequestHeadersOverride !== "function") {
+    return { attempted: false };
+  }
+
+  const embeddedDefault = getEmbeddedDefaultChannel();
+  const otherChannel =
+    pendingChannel === OTA_CHANNELS.PREVIEW
+      ? OTA_CHANNELS.PRODUCTION
+      : OTA_CHANNELS.PREVIEW;
+
+  const candidateHeaders = [
+    { "expo-channel-name": `${pendingChannel}-rollback` },
+    { "expo-channel-name": `${otherChannel}-rollback` },
+  ];
+  if (
+    otherChannel !== runtime.manifestChannel &&
+    otherChannel !== embeddedDefault
+  ) {
+    candidateHeaders.push({ "expo-channel-name": otherChannel });
+  }
+
+  for (const headers of candidateHeaders) {
+    try {
+      console.log(
+        `[OTA Rollback Recovery] Attempting in-process reload into embedded with ${JSON.stringify(headers)}...`
+      );
+      Updates.setUpdateRequestHeadersOverride(headers);
+      await Updates.reloadAsync();
+      return { attempted: true, reloaded: true };
+    } catch (err) {
+      console.warn(
+        `[OTA Rollback Recovery] Candidate ${JSON.stringify(headers)} rejected:`,
+        err?.message || err
+      );
+    }
+  }
+
+  applyChannelOverride(pendingChannel, { allowWhileRolledBack: true });
+  return { attempted: true, reloaded: false };
 }
 
 /**
@@ -1063,7 +1224,18 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
   console.log(
     `[OTA] downloadAndApplyUpdate initiated: channel="${channel}", targetId=${targetUpdateInfo?.id || "none"}, targetBuild=${targetUpdateInfo?.buildNumber || "none"}`
   );
-  applyChannelOverride(channel);
+  try {
+    if (storage.contains(OTA_PENDING_ROLLBACK_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_KEY);
+    }
+    if (storage.contains(OTA_PENDING_ROLLBACK_CHANNEL_KEY)) {
+      storage.delete(OTA_PENDING_ROLLBACK_CHANNEL_KEY);
+    }
+    if (storage.contains(OTA_FORCE_REUPDATE_CHANNEL_KEY)) {
+      storage.delete(OTA_FORCE_REUPDATE_CHANNEL_KEY);
+    }
+  } catch {}
+  applyChannelOverride(channel, { allowWhileRolledBack: true });
 
   const currentNativeBuild = getNativeBuildNumber();
   const currentActiveBuild = getRunningOtaBuildNumber();
@@ -1103,21 +1275,35 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
   // new update turns out to have bugs.
   backupCurrentOtaState();
 
-  const needsReupdateChannel =
+  const needsReupdate =
     runtime.isEmbeddedLaunch &&
     (isUserRolledBack() ||
       (runtime.createdAt &&
         targetUpdateInfo?.createdAt &&
         runtime.createdAt.getTime() >= targetUpdateInfo.createdAt.getTime()));
-  if (needsReupdateChannel) {
-    console.log(`[OTA] Re-updating from embedded after rollback: using "${channel}-reupdate" header.`);
-    try {
-      storage.set(OTA_FORCE_REUPDATE_CHANNEL_KEY, true);
-    } catch {}
-    applyChannelOverride(channel);
-  }
+  const canUseExtraParams = typeof Updates.setExtraParamAsync === "function";
 
   try {
+    if (needsReupdate) {
+      if (canUseExtraParams) {
+        const embeddedMs = runtime.createdAt?.getTime() || 0;
+        console.log(
+          `[OTA] Re-updating from embedded after rollback via Expo-Extra-Params (embedded_ms=${embeddedMs}).`
+        );
+        await Updates.setExtraParamAsync("rollback", null);
+        await Updates.setExtraParamAsync("reupdate", "1");
+        if (embeddedMs > 0) {
+          await Updates.setExtraParamAsync("embedded_ms", String(embeddedMs));
+        }
+      } else {
+        console.log(`[OTA] Re-updating from embedded after rollback: using legacy "${channel}-reupdate" header.`);
+        try {
+          storage.set(OTA_FORCE_REUPDATE_CHANNEL_KEY, true);
+        } catch {}
+        applyChannelOverride(channel, { allowWhileRolledBack: true });
+      }
+    }
+
     console.log("[OTA] Invoking native Updates.fetchUpdateAsync()...");
     const fetchResult = await Updates.fetchUpdateAsync();
     console.log(
@@ -1126,7 +1312,7 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
 
     if (fetchResult?.isRollBackToEmbedded) {
       clearStoredActiveOtaMetadata();
-      applyChannelOverride(channel);
+      applyChannelOverride(channel, { allowWhileRolledBack: true });
       return { status: "downloaded", channel };
     }
 
@@ -1187,7 +1373,7 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
     );
 
     // Also persist header override to SharedPreferences / UserDefaults
-    applyChannelOverride(channel);
+    applyChannelOverride(channel, { allowWhileRolledBack: true });
 
     return {
       status: "downloaded",
@@ -1206,6 +1392,13 @@ export async function downloadAndApplyUpdate(channelOverride, targetUpdateInfo =
       channel,
       error: error?.message || "Không thể tải bản cập nhật.",
     };
+  } finally {
+    if (needsReupdate && canUseExtraParams) {
+      try {
+        await Updates.setExtraParamAsync("reupdate", null);
+        await Updates.setExtraParamAsync("embedded_ms", null);
+      } catch {}
+    }
   }
 }
 

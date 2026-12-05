@@ -52,7 +52,9 @@ const SavedPostItem = ({ item, navigation, onOptionsPress, t, theme, isDarkMode 
         uri:
           item.topic.image_urls.length > 0
             ? item.topic.image_urls[0]
-            : `https://api.chuyenbienhoa.com/users/${item.topic.author.username}/avatar`,
+            : item.topic.author.avatar_url ||
+              item.topic.author.avatar ||
+              `https://api.chuyenbienhoa.com/v1.0/users/${item.topic.author.username}/avatar`,
       }}
       style={{ width: 72, height: 72, borderRadius: 16 }}
       resizeMode={FastImage.resizeMode.cover}

@@ -14,7 +14,7 @@ import { useAuthContext } from "../contexts/AuthContext";
 // directly ever saw your own freshly-changed avatar/cover - everywhere else
 // kept showing whatever expo-image had cached from before the change, since
 // the URL (its cache key) never changed.
-const OWN_MEDIA_RE = /\/v1\.0\/users\/([^/?]+)\/(avatar|cover)(?:\?.*)?$/i;
+const OWN_MEDIA_RE = /(?:\/v1\.0)?\/users\/([^/?]+)\/(avatar|cover)(?:\?.*)?$/i;
 
 // An image with a side known to be shorter than this - avatars, icons, which
 // fill long lists - loads without a placeholder. Everything else that comes
@@ -41,10 +41,15 @@ const FastImage = React.forwardRef(({ source, resizeMode, style, onLoad, onError
   if (source && typeof source === "object" && source.uri) {
     let uri = source.uri;
     const match = uri.match(OWN_MEDIA_RE);
-    if (match && match[1] === username && !/[?&]v=/.test(uri)) {
-      const version = match[2] === "avatar" ? avatarVersion : coverVersion;
+    if (match && username && match[1].toLowerCase() === username.toLowerCase()) {
+      const version = match[2].toLowerCase() === "avatar" ? avatarVersion : coverVersion;
       if (version > 1) {
-        uri += (uri.includes("?") ? "&" : "?") + `v=${version}`;
+        const existingMatch = uri.match(/([?&]v=)(\d+)/);
+        if (!existingMatch) {
+          uri += (uri.includes("?") ? "&" : "?") + `v=${version}`;
+        } else if (Number(existingMatch[2]) < version) {
+          uri = uri.replace(/([?&]v=)\d+/, `$1${version}`);
+        }
       }
     }
     mappedSource = {

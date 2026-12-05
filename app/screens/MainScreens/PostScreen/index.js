@@ -48,12 +48,13 @@ import {
 import ReportModal from "../../../components/ReportModal";
 import Toast from "react-native-toast-message";
 import { apiErrorMessage } from "../../../utils/apiMessage";
-import CommentBar from "../../../components/CommentBar";
+import RedditCommentComposer from "../../../components/CommentComposer";
+import { downloadGifToCache } from "../../../services/gifSearch";
 import FastImage from "../../../components/FastImage";
 import MentionText from "../../../components/MentionText";
-import RenderHTML from "react-native-render-html";
+import RenderHTML, { HTMLContentModel, HTMLElementModel, TNodeChildrenRenderer } from "react-native-render-html";
 import { linkifyMentionsInHtml } from "../../../utils/mentionRender";
-import MentionSuggestions, { useMentionInput } from "../../../components/MentionSuggestions";
+import { useMentionInput } from "../../../components/MentionSuggestions";
 import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import CustomLoading from "../../../components/CustomLoading";
@@ -75,6 +76,56 @@ import ImageView from "react-native-image-viewing";
 import LinkPreviewCard from "../../../components/LinkPreviewCard";
 import { findPreviewableUrlInHtml, findPreviewableUrl } from "../../../utils/linkPreview";
 import { openExternalLink } from "../../../utils/externalLink";
+
+const commentHTMLElementModels = {
+  ...customHTMLElementModels,
+  spoiler: HTMLElementModel.fromCustomModel({
+    tagName: "spoiler",
+    contentModel: HTMLContentModel.mixed,
+  }),
+};
+
+// Normalize both API-rendered `<span class="spoiler">...</span>` and any
+// raw `||...||` text (outside code/pre tags) into `<spoiler>` for RenderHTML.
+const formatSpoilersInHtml = (html) => {
+  if (!html || typeof html !== "string") return "";
+  const withSpanConverted = html.replace(
+    /<span\s+class=["']spoiler["'][^>]*>(.*?)<\/span>/gis,
+    "<spoiler>$1</spoiler>",
+  );
+  return withSpanConverted.replace(
+    /(<(?:pre|code)\b[^>]*>.*?<\/(?:pre|code)>)|\|\|([^|\n<]+?)\|\|/gis,
+    (match, codeBlock, inner) => {
+      if (codeBlock) return codeBlock;
+      return `<spoiler>${inner}</spoiler>`;
+    },
+  );
+};
+
+const SpoilerText = ({ tnode, isDarkMode, theme }) => {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <Text
+      onPress={() => setRevealed((v) => !v)}
+      style={{
+        backgroundColor: revealed
+          ? isDarkMode
+            ? "rgba(255,255,255,0.12)"
+            : "rgba(0,0,0,0.08)"
+          : isDarkMode
+          ? "#3A3A3C"
+          : "#262626",
+        color: revealed ? theme.text : "transparent",
+        borderRadius: 4,
+        overflow: "hidden",
+      }}
+    >
+      {" "}
+      <TNodeChildrenRenderer tnode={tnode} />
+      {" "}
+    </Text>
+  );
+};
 
 const Comment = React.memo(React.forwardRef(
   ({ comment, level = 0, border = false, commentRefs,
@@ -133,7 +184,15 @@ const Comment = React.memo(React.forwardRef(
                       <Text style={{ color: theme.text, fontWeight: "bold", fontSize: 20 }}>?</Text>
                     </View>
                   ) : author.username ? (
-                    <FastImage source={{ uri: `https://api.chuyenbienhoa.com/v1.0/users/${author.username}/avatar` }} style={{ width: 40, height: 40, borderRadius: 30 }} />
+                    <FastImage
+                      source={{
+                        uri:
+                          author.avatar_url ||
+                          author.avatar ||
+                          `https://api.chuyenbienhoa.com/v1.0/users/${author.username}/avatar`,
+                      }}
+                      style={{ width: 40, height: 40, borderRadius: 30 }}
+                    />
                   ) : null}
                 </View>
               </AvatarFrameWrap>
@@ -176,9 +235,19 @@ const Comment = React.memo(React.forwardRef(
                 <View style={{ flexShrink: 1 }}>
                   <RenderHTML
                     contentWidth={contentWidth - 90 - level * 20}
-                    source={{ html: linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true }) }}
-                    customHTMLElementModels={customHTMLElementModels}
-                    renderers={{ iframe: YouTubeIframeRenderer, ...tableRenderers }}
+                    source={{
+                      html: formatSpoilersInHtml(
+                        linkifyMentionsInHtml(contentHtml, validMentions, { allowBroadcastMention: true }),
+                      ),
+                    }}
+                    customHTMLElementModels={commentHTMLElementModels}
+                    renderers={{
+                      iframe: YouTubeIframeRenderer,
+                      ...tableRenderers,
+                      spoiler: ({ tnode }) => (
+                        <SpoilerText tnode={tnode} isDarkMode={isDarkMode} theme={theme} />
+                      ),
+                    }}
                     renderersProps={{
                       a: {
                         onPress: (event, href) => {
@@ -206,6 +275,8 @@ const Comment = React.memo(React.forwardRef(
                       p: { marginBottom: 0, marginTop: 0, color: theme.text },
                       strong: { fontWeight: "bold", color: theme.text },
                       em: { fontStyle: "italic", color: theme.text },
+                      del: { textDecorationLine: "line-through", color: theme.subText },
+                      s: { textDecorationLine: "line-through", color: theme.subText },
                       br: { marginBottom: 0 },
                       a: { color: theme.primary, textDecorationLine: "underline" },
                       blockquote: {
@@ -253,11 +324,45 @@ const Comment = React.memo(React.forwardRef(
               )}
               {comment.image_urls?.length > 0 && (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: content ? 6 : 0 }}>
-                  {comment.image_urls.map((url, idx) => (
-                    <TouchableOpacity key={idx} activeOpacity={0.85} onPress={() => setImageViewer({ visible: true, images: comment.image_urls.map((u) => ({ uri: u })), index: idx })}>
-                      <FastImage source={{ uri: comment.image_thumbnail_urls?.[idx] || url }} style={{ width: comment.image_urls.length === 1 ? 200 : 96, height: comment.image_urls.length === 1 ? 200 : 96, borderRadius: 8 }} resizeMode="cover" />
-                    </TouchableOpacity>
-                  ))}
+                  {comment.image_urls.map((url, idx) => {
+                    const isGif = /\.gif(\?|$)/i.test(url);
+                    const isSingle = comment.image_urls.length === 1;
+                    return (
+                      <TouchableOpacity
+                        key={idx}
+                        activeOpacity={0.85}
+                        onPress={() => setImageViewer({ visible: true, images: comment.image_urls.map((u) => ({ uri: u })), index: idx })}
+                        style={{ position: "relative" }}
+                      >
+                        <FastImage
+                          source={{ uri: isGif ? url : (comment.image_thumbnail_urls?.[idx] || url) }}
+                          style={{
+                            width: isSingle ? (isGif ? 220 : 200) : 96,
+                            height: isSingle ? (isGif ? 165 : 200) : 96,
+                            borderRadius: 10,
+                          }}
+                          resizeMode="cover"
+                        />
+                        {isGif ? (
+                          <View
+                            style={{
+                              position: "absolute",
+                              left: 6,
+                              bottom: 6,
+                              paddingHorizontal: 6,
+                              paddingVertical: 2,
+                              borderRadius: 6,
+                              backgroundColor: "rgba(0,0,0,0.68)",
+                            }}
+                          >
+                            <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 0.3 }}>
+                              GIF
+                            </Text>
+                          </View>
+                        ) : null}
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               )}
               {!comment.image_urls?.length && (() => {
@@ -273,7 +378,21 @@ const Comment = React.memo(React.forwardRef(
                   {comment.created_at ? formatTime(comment.created_at) : ""}
                   {comment.is_edited ? ` (${t("post.edited")})` : ""} ·
                 </Text>
-                <TouchableOpacity onPress={() => focusCommentInput(comment.id, comment.is_anonymous ? t("post.anonymousUser") : author.profile_name || author.username || "", level)}>
+                <TouchableOpacity
+                  onPress={() =>
+                    focusCommentInput(
+                      comment.id,
+                      comment.is_anonymous ? t("post.anonymousUser") : author.profile_name || author.username || "",
+                      {
+                        id: comment.id,
+                        name: comment.is_anonymous ? t("post.anonymousUser") : author.profile_name || author.username || "",
+                        username: comment.is_anonymous ? null : author.username || null,
+                        isAnonymous: !!comment.is_anonymous,
+                        content: typeof comment.content === "string" ? comment.content : "",
+                      },
+                    )
+                  }
+                >
                   <Text style={{ color: theme.subText, fontWeight: "bold", fontSize: 12 }}>{" "}{t("post.reply")}</Text>
                 </TouchableOpacity>
               </View>
@@ -340,6 +459,7 @@ const PostScreen = ({ route, navigation }) => {
   const [isAnonymousComment, setIsAnonymousComment] = useState(false);
   const [parentId, setParentId] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null);
+  const [replyTarget, setReplyTarget] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingCommentId, setEditingCommentId] = useState(null);
   // Comment being reported (its ReportModal is open while this is set).
@@ -385,8 +505,10 @@ const PostScreen = ({ route, navigation }) => {
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", (e) => setKeyboardHeight(e.endCoordinates.height));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardHeight(0));
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvent, (e) => setKeyboardHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
     // Android says nothing when an open keyboard changes height.
     const offResize = trackAndroidKeyboardResize(setKeyboardHeight);
     return () => { show.remove(); hide.remove(); offResize(); };
@@ -515,7 +637,7 @@ const PostScreen = ({ route, navigation }) => {
     });
   };
 
-  const focusCommentInput = React.useCallback((id, name) => {
+  const focusCommentInput = React.useCallback((id, name, targetInfo = null) => {
     const level = getCommentLevel(commentsRef.current, id);
 
     if (level >= 3) {
@@ -526,7 +648,18 @@ const PostScreen = ({ route, navigation }) => {
       setParentId(id);
     }
 
+    setEditingCommentId(null);
+    setEditingCommentText("");
     setReplyingTo(name);
+    setReplyTarget(
+      targetInfo || {
+        id,
+        name,
+        username: null,
+        isAnonymous: false,
+        content: "",
+      },
+    );
 
     if (commentInputRef.current) {
       commentInputRef.current.focus();
@@ -772,6 +905,23 @@ const PostScreen = ({ route, navigation }) => {
     }
   };
 
+  const handleSelectCommentGif = React.useCallback((gif) => {
+    if (!gif?.url || editingCommentId) return;
+    setSelectedCommentImages((prev) => {
+      if (prev.length >= MAX_COMMENT_IMAGES) return prev;
+      return [
+        ...prev,
+        {
+          id: gif.id || String(Date.now()),
+          uri: gif.url,
+          previewUri: gif.preview_url || gif.url,
+          downloadUrl: gif.url,
+          isGif: true,
+        },
+      ].slice(0, MAX_COMMENT_IMAGES);
+    });
+  }, [editingCommentId]);
+
   const onSubmit = async () => {
     // Handle editing comment
     if (editingCommentId) {
@@ -794,17 +944,34 @@ const PostScreen = ({ route, navigation }) => {
         replying_to: replyingToId,
         is_anonymous: isAnonymousComment,
       };
+      // Download any selected GIPHY GIFs to local cache so they upload cleanly as image/gif.
+      const resolvedMediaUris =
+        selectedCommentImages.length > 0
+          ? await Promise.all(
+              selectedCommentImages.map(async (item) => {
+                if (typeof item === "string") return item;
+                if (item?.isGif && item?.downloadUrl) {
+                  return downloadGifToCache(item.downloadUrl, item.id);
+                }
+                return item?.uri;
+              }),
+            )
+          : [];
+      const uploadUris = resolvedMediaUris.filter(Boolean);
+
       // Send comment to API
-      const resp = selectedCommentImages.length > 0
-        ? await commentPostWithImages(post.id, params, selectedCommentImages)
+      const resp = uploadUris.length > 0
+        ? await commentPostWithImages(post.id, params, uploadUris)
         : await commentPost(post.id, params);
 
       // Reset input state
+      latestCommentRef.current = "";
       setCommentText("");
       setSelectedCommentImages([]);
       setIsAnonymousComment(false);
       setParentId(null);
       setReplyingTo(null);
+      setReplyTarget(null);
 
       const response = await getPostDetail(postId);
       if (response.data) {
@@ -1083,6 +1250,7 @@ const PostScreen = ({ route, navigation }) => {
             setIsAnonymousComment(!!comment.is_anonymous);
             setParentId(null);
             setReplyingTo(null);
+            setReplyTarget(null);
             if (commentInputRef.current) {
               commentInputRef.current.focus();
             }
@@ -1109,6 +1277,7 @@ const PostScreen = ({ route, navigation }) => {
               setIsAnonymousComment(!!comment.is_anonymous);
               setParentId(null);
               setReplyingTo(null);
+              setReplyTarget(null);
               if (commentInputRef.current) {
                 commentInputRef.current.focus();
               }
@@ -1345,24 +1514,6 @@ const PostScreen = ({ route, navigation }) => {
   ) : (
     <>
       <View style={{ flex: 1, backgroundColor: theme.background }}>
-        {(activeSuggestions.length > 0 || activeSuggestionsLoading) && (
-          <View
-            style={{
-              position: "absolute",
-              bottom: (keyboardHeight || insets.bottom) + 72,
-              left: 0,
-              right: 0,
-              zIndex: 50,
-            }}
-            pointerEvents="box-none"
-          >
-            <MentionSuggestions
-              suggestions={activeSuggestions}
-              onSelect={onSelectActiveMention}
-              loading={activeSuggestionsLoading}
-            />
-          </View>
-        )}
         <LinearGradient
           colors={
             isDarkMode
@@ -1536,7 +1687,7 @@ const PostScreen = ({ route, navigation }) => {
           )}
         />
 
-        {Platform.OS === 'android' || Platform.OS === 'ios' ? (
+        {Platform.OS === "android" || Platform.OS === "ios" ? (
           <KeyboardStickyView
             style={{
               position: "absolute",
@@ -1544,33 +1695,26 @@ const PostScreen = ({ route, navigation }) => {
               left: 0,
               right: 0,
               backgroundColor: "transparent",
-              zIndex: 5,
+              zIndex: 25,
               paddingBottom: insets.bottom,
             }}
-            // The `opened` lift is intentionally 20px short of the keyboard's
-            // real height - that gap is meant to be absorbed by paddingBottom
-            // (insets.bottom) above, which is ~34 on notched iPhones/Android
-            // gesture nav. On devices with no bottom safe area (iPhone
-            // 6s/7/8/SE - physical home button, insets.bottom === 0) nothing
-            // absorbs it, so the bar renders 20px below the keyboard's top
-            // edge. Drop the offset to 0 there so it lifts exactly to the
-            // keyboard's edge instead.
-            offset={{ opened: insets.bottom > 0 ? 20 : 0 }}
+            // Aligns the composer/GIF tray flush with the top edge of the
+            // keyboard when open (absorbing `paddingBottom: insets.bottom`
+            // behind the keyboard) while staying above the home indicator when closed.
+            offset={{ opened: insets.bottom }}
           >
-            <CommentBar
-              providerId="PostScreen"
-              statusText={
-                parentId || editingCommentId
-                  ? editingCommentId
-                    ? t("post.editingComment")
-                    : t("post.replyingTo", { username: replyingTo })
-                  : null
-              }
-              onClearStatus={() => {
+            <RedditCommentComposer
+              ref={commentInputRef}
+              post={post}
+              replyTarget={replyTarget}
+              editingCommentId={editingCommentId}
+              onClearContext={() => {
                 setParentId(null);
                 setReplyingTo(null);
+                setReplyTarget(null);
                 setEditingCommentId(null);
                 setEditingCommentText("");
+                latestCommentRef.current = "";
                 setCommentText("");
                 setSelectedCommentImages([]);
                 setIsAnonymousComment(false);
@@ -1580,9 +1724,8 @@ const PostScreen = ({ route, navigation }) => {
                 if (!editingCommentId) latestCommentRef.current = text;
                 (editingCommentId ? editMentionProps.onChangeText : commentMentionProps.onChangeText)(text);
               }}
-              placeholderText={t("post.commentPlaceholder")}
+              placeholderText={t("post.joinConversation")}
               onSubmit={onSubmit}
-              ref={commentInputRef}
               isSubmitting={isSubmitting}
               disabled={
                 editingCommentId
@@ -1594,8 +1737,18 @@ const PostScreen = ({ route, navigation }) => {
               anonymousDisabled={!!editingCommentId}
               onPickImage={!editingCommentId ? pickCommentImage : undefined}
               onPasteImages={!editingCommentId ? handlePasteCommentImages : undefined}
-              selectedImages={!editingCommentId ? selectedCommentImages : undefined}
-              onClearImage={!editingCommentId ? (index) => setSelectedCommentImages((prev) => prev.filter((_, i) => i !== index)) : undefined}
+              selectedMedia={!editingCommentId ? selectedCommentImages : []}
+              onSelectGif={!editingCommentId ? handleSelectCommentGif : undefined}
+              onClearMedia={
+                !editingCommentId
+                  ? (index) => setSelectedCommentImages((prev) => prev.filter((_, i) => i !== index))
+                  : undefined
+              }
+              mentionSuggestions={activeSuggestions}
+              mentionSuggestionsLoading={activeSuggestionsLoading}
+              onSelectMention={onSelectActiveMention}
+              keyboardHeight={keyboardHeight}
+              maxMediaCount={MAX_COMMENT_IMAGES}
             />
           </KeyboardStickyView>
         ) : (
@@ -1606,24 +1759,22 @@ const PostScreen = ({ route, navigation }) => {
               left: 0,
               right: 0,
               backgroundColor: "transparent",
-              zIndex: 5,
+              zIndex: 25,
               paddingBottom: insets.bottom,
             }}
           >
-            <CommentBar
-              providerId="PostScreen"
-              statusText={
-                parentId || editingCommentId
-                  ? editingCommentId
-                    ? t("post.editingComment")
-                    : t("post.replyingTo", { username: replyingTo })
-                  : null
-              }
-              onClearStatus={() => {
+            <RedditCommentComposer
+              ref={commentInputRef}
+              post={post}
+              replyTarget={replyTarget}
+              editingCommentId={editingCommentId}
+              onClearContext={() => {
                 setParentId(null);
                 setReplyingTo(null);
+                setReplyTarget(null);
                 setEditingCommentId(null);
                 setEditingCommentText("");
+                latestCommentRef.current = "";
                 setCommentText("");
                 setSelectedCommentImages([]);
                 setIsAnonymousComment(false);
@@ -1633,9 +1784,8 @@ const PostScreen = ({ route, navigation }) => {
                 if (!editingCommentId) latestCommentRef.current = text;
                 (editingCommentId ? editMentionProps.onChangeText : commentMentionProps.onChangeText)(text);
               }}
-              placeholderText={t("post.commentPlaceholder")}
+              placeholderText={t("post.joinConversation")}
               onSubmit={onSubmit}
-              ref={commentInputRef}
               isSubmitting={isSubmitting}
               disabled={
                 editingCommentId
@@ -1647,8 +1797,18 @@ const PostScreen = ({ route, navigation }) => {
               anonymousDisabled={!!editingCommentId}
               onPickImage={!editingCommentId ? pickCommentImage : undefined}
               onPasteImages={!editingCommentId ? handlePasteCommentImages : undefined}
-              selectedImages={!editingCommentId ? selectedCommentImages : undefined}
-              onClearImage={!editingCommentId ? (index) => setSelectedCommentImages((prev) => prev.filter((_, i) => i !== index)) : undefined}
+              selectedMedia={!editingCommentId ? selectedCommentImages : []}
+              onSelectGif={!editingCommentId ? handleSelectCommentGif : undefined}
+              onClearMedia={
+                !editingCommentId
+                  ? (index) => setSelectedCommentImages((prev) => prev.filter((_, i) => i !== index))
+                  : undefined
+              }
+              mentionSuggestions={activeSuggestions}
+              mentionSuggestionsLoading={activeSuggestionsLoading}
+              onSelectMention={onSelectActiveMention}
+              keyboardHeight={keyboardHeight}
+              maxMediaCount={MAX_COMMENT_IMAGES}
             />
           </View>
         )}

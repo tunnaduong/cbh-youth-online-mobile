@@ -1,71 +1,124 @@
-import { useRef } from "react";
-import { View, Animated, PanResponder } from "react-native";
+import { useCallback, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 
 const SWIPE_THRESHOLD = 55;
+const SWIPE_MAX = SWIPE_THRESHOLD + 10;
 const SWIPE_ICON_OFFSET = 44;
+const SPRING_BACK = { damping: 20, stiffness: 260, mass: 0.6 };
 
-const SwipeableMessage = ({ children, isMyMessage, onSwipe, disabled = false }) => {
-  const translateX = useRef(new Animated.Value(0)).current;
-  const triggeredRef = useRef(false);
-  const disabledRef = useRef(disabled);
-  disabledRef.current = disabled;
+/**
+ * Swipe-to-reply wrapper.
+ *
+ * The whole gesture + animation runs on the UI thread (gesture-handler +
+ * reanimated). The previous PanResponder/Animated.setValue version ran every
+ * frame on the JS thread, so any work there (ConversationScreen re-rendering
+ * after setReplyingTo, socket events, list updates) made the swipe stutter.
+ * Only the "reply triggered" event crosses back to JS, once per swipe.
+ */
+const SwipeableMessage = ({ children, onSwipe, disabled = false }) => {
+  const translateX = useSharedValue(0);
+  const triggered = useSharedValue(false);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) =>
-        !disabledRef.current && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-      // Capture phase runs top-down BEFORE any nested touchable (e.g. the
-      // video tile's mute button) gets a chance to claim the responder in
-      // the bubble phase - without this, a clear horizontal swipe starting
-      // on top of a nested TouchableOpacity never reached this PanResponder
-      // at all, so swipe-to-reply silently did nothing on video messages.
-      onMoveShouldSetPanResponderCapture: (_, g) =>
-        !disabledRef.current && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-      onPanResponderGrant: () => {
-        triggeredRef.current = false;
-      },
-      onPanResponderMove: (_, g) => {
-        const clamped = g.dx > 0
-          ? Math.min(SWIPE_THRESHOLD + 10, g.dx)
-          : Math.max(-(SWIPE_THRESHOLD + 10), g.dx);
-        translateX.setValue(clamped);
-        if (Math.abs(clamped) >= SWIPE_THRESHOLD && !triggeredRef.current) {
-          triggeredRef.current = true;
-          onSwipe?.();
-        }
-      },
-      onPanResponderRelease: () => {
-        Animated.spring(translateX, { toValue: 0, useNativeDriver: true, tension: 120, friction: 10 }).start();
-      },
-    })
-  ).current;
+  // onSwipe is a new closure on every render; keep the latest in a ref so the
+  // gesture config (and the worklets captured in it) stays stable.
+  const onSwipeRef = useRef(onSwipe);
+  onSwipeRef.current = onSwipe;
+  const fireSwipe = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onSwipeRef.current?.();
+  }, []);
+
+  const pan = usePanGesture({
+    enabled: !disabled,
+    // Only claim clearly horizontal drags; vertical movement lets the
+    // FlatList keep scrolling.
+    activeOffsetX: [-12, 12],
+    failOffsetY: [-10, 10],
+    onActivate: () => {
+      "worklet";
+      triggered.value = false;
+    },
+    onUpdate: (e) => {
+      "worklet";
+      const dx = e.translationX;
+      const clamped = dx > 0 ? Math.min(SWIPE_MAX, dx) : Math.max(-SWIPE_MAX, dx);
+      translateX.value = clamped;
+      if (!triggered.value && Math.abs(clamped) >= SWIPE_THRESHOLD) {
+        triggered.value = true;
+        scheduleOnRN(fireSwipe);
+      }
+    },
+    // onFinalize also runs when the gesture is cancelled (e.g. the list takes
+    // over), so the bubble never gets stuck half-way.
+    onFinalize: () => {
+      "worklet";
+      translateX.value = withSpring(0, SPRING_BACK);
+    },
+  });
+
+  const contentStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
 
   // Left icon: visible when swiping right (positive translateX)
-  const leftIconOpacity = translateX.interpolate({
-    inputRange: [0, SWIPE_THRESHOLD],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
-  const leftIconTranslateX = translateX.interpolate({
-    inputRange: [0, SWIPE_THRESHOLD + 10],
-    outputRange: [0, SWIPE_ICON_OFFSET + 10],
-    extrapolate: "clamp",
-  });
+  const leftIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(translateX.value, [0, SWIPE_THRESHOLD], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateX: interpolate(
+          translateX.value,
+          [0, SWIPE_MAX],
+          [0, SWIPE_ICON_OFFSET + 10],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
 
   // Right icon: visible when swiping left (negative translateX)
-  const rightIconOpacity = translateX.interpolate({
-    inputRange: [-SWIPE_THRESHOLD, 0],
-    outputRange: [1, 0],
-    extrapolate: "clamp",
-  });
-  const rightIconTranslateX = translateX.interpolate({
-    inputRange: [-(SWIPE_THRESHOLD + 10), 0],
-    outputRange: [-(SWIPE_ICON_OFFSET + 10), 0],
-    extrapolate: "clamp",
-  });
+  const rightIconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(translateX.value, [-SWIPE_THRESHOLD, 0], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateX: interpolate(
+          translateX.value,
+          [-SWIPE_MAX, 0],
+          [-(SWIPE_ICON_OFFSET + 10), 0],
+          Extrapolation.CLAMP
+        ),
+      },
+    ],
+  }));
 
-  const iconStyle = {
+  return (
+    <View style={styles.container}>
+      <Animated.View style={[styles.icon, styles.iconLeft, leftIconStyle]} pointerEvents="none">
+        <Ionicons name="arrow-undo" size={16} color="#fff" />
+      </Animated.View>
+      <Animated.View style={[styles.icon, styles.iconRight, rightIconStyle]} pointerEvents="none">
+        <Ionicons name="arrow-undo" size={16} color="#fff" />
+      </Animated.View>
+      <GestureDetector gesture={pan}>
+        <Animated.View style={contentStyle}>{children}</Animated.View>
+      </GestureDetector>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { overflow: "visible" },
+  icon: {
     position: "absolute",
     top: "50%",
     marginTop: -14,
@@ -76,32 +129,9 @@ const SwipeableMessage = ({ children, isMyMessage, onSwipe, disabled = false }) 
     alignItems: "center",
     justifyContent: "center",
     zIndex: 1,
-  };
-
-  return (
-    <View style={{ overflow: "visible" }}>
-      {/* Left icon — appears when swiping right */}
-      <Animated.View
-        style={[iconStyle, { left: 4, opacity: leftIconOpacity, transform: [{ translateX: leftIconTranslateX }] }]}
-        pointerEvents="none"
-      >
-        <Ionicons name="arrow-undo" size={16} color="#fff" />
-      </Animated.View>
-      {/* Right icon — appears when swiping left */}
-      <Animated.View
-        style={[iconStyle, { right: 4, opacity: rightIconOpacity, transform: [{ translateX: rightIconTranslateX }] }]}
-        pointerEvents="none"
-      >
-        <Ionicons name="arrow-undo" size={16} color="#fff" />
-      </Animated.View>
-      <Animated.View
-        style={{ transform: [{ translateX }] }}
-        {...panResponder.panHandlers}
-      >
-        {children}
-      </Animated.View>
-    </View>
-  );
-};
+  },
+  iconLeft: { left: 4 },
+  iconRight: { right: 4 },
+});
 
 export { SwipeableMessage };

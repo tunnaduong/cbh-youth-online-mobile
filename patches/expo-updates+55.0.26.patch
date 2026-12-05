@@ -135,10 +135,10 @@ index 8d6d273..03d4d78 100644
      }
  
 diff --git a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
-index 2bcb8cf..67f8143 100644
+index 2bcb8cf..3ed7bb2 100644
 --- a/node_modules/expo-updates/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
 +++ b/node_modules/expo-updates/android/src/main/java/expo/modules/updates/launcher/DatabaseLauncher.kt
-@@ -148,6 +148,18 @@ class DatabaseLauncher(
+@@ -148,19 +148,60 @@ class DatabaseLauncher(
      val launchableUpdates = database.updateDao().loadLaunchableUpdatesForScope(configuration.scopeKey)
  
      val embeddedUpdate = EmbeddedManifestUtils.getOriginalEmbeddedUpdate(context, configuration)
@@ -156,16 +156,36 @@ index 2bcb8cf..67f8143 100644
 +
      val filteredLaunchableUpdates = mutableListOf<UpdateEntity>()
      for (update in launchableUpdates) {
++      val isCurrentEmbedded = embeddedUpdate?.updateEntity?.id == update.id
++
        // We can only run an update marked as embedded if it's actually the update embedded in the
-@@ -161,6 +173,23 @@ class DatabaseLauncher(
-       if (!configuration.hasEmbeddedUpdate && embeddedUpdate?.updateEntity?.id == update.id) {
+       // current binary. We might have an older update from a previous binary still listed as
+       // "EMBEDDED" in the database so we need to do this check.
+-      if (update.status == UpdateStatus.EMBEDDED && embeddedUpdate?.updateEntity?.id != update.id) {
++      if (update.status == UpdateStatus.EMBEDDED && !isCurrentEmbedded) {
          continue
        }
+ 
+       // If embedded update is disabled, we should exclude embedded update from launchable updates
+-      if (!configuration.hasEmbeddedUpdate && embeddedUpdate?.updateEntity?.id == update.id) {
++      if (!configuration.hasEmbeddedUpdate && isCurrentEmbedded) {
+         continue
+       }
++
++      // The current binary's embedded update must always remain launchable regardless of which
++      // channel requestHeaders override was active when it was first inserted into SQLite.
++      if (isCurrentEmbedded) {
++        update.url = null
++        update.requestHeaders = null
++      }
 +
 +      // When upgrading from an older base APK to a newer base APK, ignore any previously cached
 +      // remote OTA update that is older than or equal to the new embedded manifest commitTime,
 +      // or whose manifest metadata.build_number is strictly lower than the installed APK versionCode.
-+      if (configuration.hasEmbeddedUpdate && embeddedUpdate != null && update.status != UpdateStatus.EMBEDDED) {
++      // Never skip the current embedded update itself: EmbeddedLoader marks it READY in SQLite,
++      // and rollBackToEmbedded sets both its DB commitTime and the in-memory embeddedUpdate.commitTime
++      // to the same directive commitTime.
++      if (configuration.hasEmbeddedUpdate && embeddedUpdate != null && !isCurrentEmbedded && update.status != UpdateStatus.EMBEDDED) {
 +        if (!update.commitTime.after(embeddedUpdate.updateEntity.commitTime)) {
 +          continue
 +        }
@@ -182,10 +202,10 @@ index 2bcb8cf..67f8143 100644
      }
      val manifestFilters = ManifestMetadata.getManifestFilters(database, configuration)
 diff --git a/node_modules/expo-updates/ios/EXUpdates/AppLauncher/AppLauncherWithDatabase.swift b/node_modules/expo-updates/ios/EXUpdates/AppLauncher/AppLauncherWithDatabase.swift
-index 76737f3..d07d31d 100644
+index 76737f3..1092021 100644
 --- a/node_modules/expo-updates/ios/EXUpdates/AppLauncher/AppLauncherWithDatabase.swift
 +++ b/node_modules/expo-updates/ios/EXUpdates/AppLauncher/AppLauncherWithDatabase.swift
-@@ -93,6 +93,13 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
+@@ -93,20 +93,64 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
          }
  
          let embeddedManifest = EmbeddedAppLoader.originalEmbeddedManifest(withConfig: config, database: database)
@@ -198,16 +218,38 @@ index 76737f3..d07d31d 100644
 +        }()
          var filteredLaunchableUpdates: [Update] = []
          for update in launchableUpdates {
++          let isCurrentEmbedded = embeddedManifest != nil && update.updateId == embeddedManifest!.updateId
++
            // We can only run an update marked as embedded if it's actually the update embedded in the
-@@ -107,6 +114,30 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
+           // current binary. We might have an older update from a previous binary still listed in the
+           // database with Embedded status so we need to filter that out here.
+-          if update.status == UpdateStatus.StatusEmbedded && update.updateId != embeddedManifest?.updateId {
++          if update.status == UpdateStatus.StatusEmbedded && !isCurrentEmbedded {
              continue
            }
  
+           // If embedded update is disabled, we should exclude embedded update from launchable updates
+-          if !config.hasEmbeddedUpdate && embeddedManifest?.updateId == update.updateId {
++          if !config.hasEmbeddedUpdate && isCurrentEmbedded {
+             continue
+           }
+ 
++          // The current binary's embedded update must always remain launchable regardless of which
++          // channel requestHeaders override was active when it was first inserted into SQLite.
++          if isCurrentEmbedded {
++            update.url = nil
++            update.requestHeaders = nil
++          }
++
 +          // When upgrading from an older binary build to a newer native binary, ignore any older remote update
 +          // whose commitTime <= new embedded manifest commitTime or whose metadata.build_number < CFBundleVersion,
 +          // so the new embedded update with all its fresh assets is preferred.
++          // Never skip the current embedded update itself: EmbeddedAppLoader marks it StatusReady in SQLite,
++          // and rollBackToEmbedded sets both its DB commitTime and the in-memory embeddedManifest.commitTime
++          // to the same directive commitTime.
 +          if config.hasEmbeddedUpdate,
 +             let embeddedManifest = embeddedManifest,
++             !isCurrentEmbedded,
 +             update.status != UpdateStatus.StatusEmbedded {
 +            if update.commitTime <= embeddedManifest.commitTime {
 +              continue
@@ -230,7 +272,7 @@ index 76737f3..d07d31d 100644
            filteredLaunchableUpdates.append(update)
          }
  
-@@ -214,8 +245,33 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
+@@ -214,8 +258,33 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
            if asset.isLaunchAsset {
              self.launchAssetUrl = assetLocalUrl
            } else {
@@ -265,7 +307,7 @@ index 76737f3..d07d31d 100644
              }
            }
          }
-@@ -275,7 +331,13 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
+@@ -275,7 +344,13 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
  
    private func checkExistence(ofAsset asset: UpdateAsset, withLocalUrl assetLocalUrl: URL, completion: @escaping (Bool) -> Void) {
      FileDownloader.assetFilesQueue.async {
@@ -280,7 +322,7 @@ index 76737f3..d07d31d 100644
        self.launcherQueue.async {
          completion(exists)
        }
-@@ -309,6 +371,9 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
+@@ -309,6 +384,9 @@ public class AppLauncherWithDatabase: NSObject, AppLauncher {
          }
  
          do {
@@ -290,6 +332,67 @@ index 76737f3..d07d31d 100644
            try FileManager.default.copyItem(atPath: bundlePath, toPath: assetLocalUrl.path)
            self.launcherQueue.async {
              completion(true, nil)
+diff --git a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
+index 14a9ce5..c5501e9 100644
+--- a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
++++ b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
+@@ -336,10 +336,14 @@ public final class ErrorRecovery: NSObject {
+     previousFatalExceptionHandler = RCTGetFatalExceptionHandler()
+ 
+     RCTSetFatalHandler { error in
+-      self.handle(error: error! as NSError)
++      if let error = error {
++        self.handle(error: error as NSError)
++      }
+     }
+     RCTSetFatalExceptionHandler { exception in
+-      self.handle(exception: exception!)
++      if let exception = exception {
++        self.handle(exception: exception)
++      }
+     }
+   }
+ 
+@@ -381,13 +385,20 @@ public final class ErrorRecovery: NSObject {
+       }
+ 
+       logger.error(cause: UpdatesError.errorRecoveryFatalException(serializedError: serializedError), code: .jsRuntimeError)
+-      let data = serializedError.data(using: .utf8)!
++      guard let data = serializedError.data(using: .utf8) else {
++        return
++      }
+       let errorLogFile = ErrorRecovery.errorLogFile()
+       if FileManager.default.fileExists(atPath: errorLogFile.path) {
+         if let fileHandle = FileHandle(forWritingAtPath: errorLogFile.path) {
+-          fileHandle.seekToEndOfFile()
+-          fileHandle.write(data)
+-          fileHandle.closeFile()
++          do {
++            try fileHandle.seekToEnd()
++            try fileHandle.write(contentsOf: data)
++            try fileHandle.close()
++          } catch {
++            try? fileHandle.close()
++            logger.error(cause: UpdatesError.errorRecoveryCouldNotWriteToLog(cause: error))
++          }
+         }
+       } else {
+         do {
+diff --git a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
+index edc2151..a02a1be 100644
+--- a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
++++ b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
+@@ -90,8 +90,8 @@ final class RelaunchProcedure: StateMachineProcedure {
+           procedureContext.resetStateAfterRestart()
+           procedureContext.onComplete()
+         } else {
+-          // swiftlint:disable:next force_unwrapping
+-          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: error!))
++          let relaunchError = error ?? UpdatesError.appLoaderTaskUnexpectedErrorDuringLaunch
++          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: relaunchError))
+           self.errorBlock(UpdatesReloadException())
+           procedureContext.onComplete()
+         }
 diff --git a/node_modules/expo-updates/ios/EXUpdates/UpdatesConfig.swift b/node_modules/expo-updates/ios/EXUpdates/UpdatesConfig.swift
 index 2bd7b5e..a0208d0 100644
 --- a/node_modules/expo-updates/ios/EXUpdates/UpdatesConfig.swift
@@ -451,64 +554,3 @@ index fa1fb9a..ff88701 100644
    }
  
    /**
-diff --git a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
-index 14a9ce5..c5501e9 100644
---- a/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
-+++ b/node_modules/expo-updates/ios/EXUpdates/ErrorRecovery.swift
-@@ -336,10 +336,14 @@ public final class ErrorRecovery: NSObject {
-     previousFatalExceptionHandler = RCTGetFatalExceptionHandler()
- 
-     RCTSetFatalHandler { error in
--      self.handle(error: error! as NSError)
-+      if let error = error {
-+        self.handle(error: error as NSError)
-+      }
-     }
-     RCTSetFatalExceptionHandler { exception in
--      self.handle(exception: exception!)
-+      if let exception = exception {
-+        self.handle(exception: exception)
-+      }
-     }
-   }
- 
-@@ -381,13 +385,20 @@ public final class ErrorRecovery: NSObject {
-       }
- 
-       logger.error(cause: UpdatesError.errorRecoveryFatalException(serializedError: serializedError), code: .jsRuntimeError)
--      let data = serializedError.data(using: .utf8)!
-+      guard let data = serializedError.data(using: .utf8) else {
-+        return
-+      }
-       let errorLogFile = ErrorRecovery.errorLogFile()
-       if FileManager.default.fileExists(atPath: errorLogFile.path) {
-         if let fileHandle = FileHandle(forWritingAtPath: errorLogFile.path) {
--          fileHandle.seekToEndOfFile()
--          fileHandle.write(data)
--          fileHandle.closeFile()
-+          do {
-+            try fileHandle.seekToEnd()
-+            try fileHandle.write(contentsOf: data)
-+            try fileHandle.close()
-+          } catch {
-+            try? fileHandle.close()
-+            logger.error(cause: UpdatesError.errorRecoveryCouldNotWriteToLog(cause: error))
-+          }
-         }
-       } else {
-         do {
-diff --git a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
-index edc2151..a02a1be 100644
---- a/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
-+++ b/node_modules/expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift
-@@ -90,8 +90,8 @@ final class RelaunchProcedure: StateMachineProcedure {
-           procedureContext.resetStateAfterRestart()
-           procedureContext.onComplete()
-         } else {
--          // swiftlint:disable:next force_unwrapping
--          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: error!))
-+          let relaunchError = error ?? UpdatesError.appLoaderTaskUnexpectedErrorDuringLaunch
-+          self.logger.error(cause: UpdatesError.relaunchProcedureFailedToRelaunch(cause: relaunchError))
-           self.errorBlock(UpdatesReloadException())
-           procedureContext.onComplete()
-         }

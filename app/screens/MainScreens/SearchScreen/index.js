@@ -50,7 +50,10 @@ const UserSearchCard = React.memo(({ user, isDarkMode, theme, navigation }) => (
     <AvatarFrameWrap theme={user.profile_theme} size={52}>
       <FastImage
         source={{
-          uri: `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
+          uri:
+            user.avatar_url ||
+            user.profile_picture ||
+            `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
           priority: FastImage.priority.normal,
         }}
         style={styles.userAvatar}

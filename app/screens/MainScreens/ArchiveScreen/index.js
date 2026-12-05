@@ -46,7 +46,7 @@ const STORY_SIZE = (width - 48) / 3; // 3 columns with padding
 const TAB_BAR_HEIGHT = 46;
 
 const ArchiveScreen = ({ route, navigation }) => {
-  const { username: currentUsername } = useContext(AuthContext);
+  const { username: currentUsername, getAvatarUrl } = useContext(AuthContext);
   const [activeTab, setActiveTab] = useState("posts");
   const [archiveData, setArchiveData] = useState([]);
   // The story tab lists every archived day at once; show a few days at a time.
@@ -346,7 +346,7 @@ const ArchiveScreen = ({ route, navigation }) => {
       id: "archive",
       name: t('archive.title'),
       avatarSource: {
-        uri: `https://api.chuyenbienhoa.com/users/${username}/avatar`,
+        uri: getAvatarUrl(username),
       },
       stories: stories.map((story) => {
         const mediaUrl = resolveStoryMediaUrl(story);

@@ -37,6 +37,17 @@ import LiquidButton from "../../../components/LiquidButton";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { SectionHeader, ACCENT, tint, useLook } from "../../../components/settings/SettingsUI";
 
+const GRADES = ["10", "11", "12"];
+const MAJORS = ["Toán", "Lý", "Hóa", "Sinh", "Tin", "Văn", "Sử", "Địa", "Anh", "Nga"];
+// Accepts "10 Toán", "10Toán", "10 toán"... and returns the matching grade/major.
+const parseClassName = (value) => {
+  const v = (value || "").trim();
+  const gm = v.match(/^(10|11|12)/);
+  const rest = v.replace(/^(10|11|12)\s*/, "").toLowerCase();
+  const major = MAJORS.find((m) => m.toLowerCase() === rest) || "";
+  return { grade: gm ? gm[1] : "", major };
+};
+
 // One labelled form row: round accent icon on the left, label + input stacked.
 const Field = ({ icon, color, label, children, last, rowBorder, theme, isDarkMode }) => (
   <View style={[styles.fieldRow, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: rowBorder }]}>
@@ -51,7 +62,17 @@ const Field = ({ icon, color, label, children, last, rowBorder, theme, isDarkMod
 );
 
 const EditProfileScreen = ({ navigation }) => {
-  const { username, userInfo, setUserInfo, bumpAvatarVersion, bumpCoverVersion, getCoverUrl, refreshUserInfo } = useContext(AuthContext);
+  const {
+    username,
+    userInfo,
+    setUserInfo,
+    bumpAvatarVersion,
+    bumpCoverVersion,
+    getAvatarUrl,
+    getCoverUrl,
+    syncMediaVersions,
+    refreshUserInfo,
+  } = useContext(AuthContext);
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
   const { cardBorder, rowBorder } = useLook();
@@ -124,6 +145,10 @@ const EditProfileScreen = ({ navigation }) => {
     try {
       const response = await getProfile(username);
       const { profile } = response.data;
+      syncMediaVersions({
+        avatarUrl: profile?.profile_picture,
+        coverUrl: profile?.cover_photo_url,
+      });
       console.log(profile);
       setProfileData({
         profile_name: profile.profile_name || "",
@@ -211,6 +236,10 @@ const EditProfileScreen = ({ navigation }) => {
 
       // Then create formData with the updated data
       const formData = new FormData();
+
+      // Only a complete class (grade + major) is accepted by the API.
+      const cls = parseClassName(updatedProfileData.class_name);
+      updatedProfileData.class_name = cls.grade && cls.major ? `${cls.grade} ${cls.major}` : "";
 
       Object.keys(updatedProfileData).forEach((key) => {
         if (updatedProfileData[key]) {
@@ -369,7 +398,7 @@ const EditProfileScreen = ({ navigation }) => {
             <View style={styles.avatarRow}>
               <TouchableOpacity activeOpacity={0.85} onPress={pickImage}>
                 <FastImage
-                  source={{ uri: selectedImage ? selectedImage : `https://api.chuyenbienhoa.com/v1.0/users/${username}/avatar` }}
+                  source={{ uri: selectedImage ? selectedImage : getAvatarUrl(username) }}
                   style={[styles.avatar, { borderColor: theme.surface }]}
                 />
                 <View style={[styles.avatarCamera, { backgroundColor: ACCENT.profile, borderColor: theme.surface }]}>
@@ -425,13 +454,44 @@ const EditProfileScreen = ({ navigation }) => {
               />
             </Field>
             <Field icon="school-outline" color={ACCENT.verification} label={t('profile.class')} rowBorder={rowBorder} theme={theme} isDarkMode={isDarkMode}>
-              <TextInput
-                style={[styles.input, { color: theme.text }]}
-                value={profileData.class_name}
-                onChangeText={(text) => setProfileData((prev) => ({ ...prev, class_name: text }))}
-                placeholder={t('editProfile.classPlaceholder')}
-                placeholderTextColor={theme.subText}
-              />
+              {(() => {
+                const { grade, major } = parseClassName(profileData.class_name);
+                const setClass = (g, m) =>
+                  setProfileData((prev) => ({ ...prev, class_name: g && m ? `${g} ${m}` : g || m ? `${g || ""} ${m || ""}`.trim() : "" }));
+                const Chip = ({ label, active, onPress }) => (
+                  <TouchableOpacity
+                    onPress={onPress}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.chip,
+                      { borderColor: active ? ACCENT.verification : rowBorder, backgroundColor: active ? tint(ACCENT.verification, isDarkMode) : "transparent" },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: active ? "600" : "400", color: active ? ACCENT.verification : theme.text }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+                return (
+                  <View style={{ paddingVertical: 4 }}>
+                    <Text style={[styles.fieldHint, { color: theme.subText, marginBottom: 6 }]}>{t('editProfile.grade', 'Khối')}</Text>
+                    <View style={styles.chipRow}>
+                      {GRADES.map((g) => (
+                        <Chip key={g} label={g} active={grade === g} onPress={() => setClass(grade === g ? "" : g, major)} />
+                      ))}
+                    </View>
+                    <Text style={[styles.fieldHint, { color: theme.subText, marginTop: 10, marginBottom: 6 }]}>{t('editProfile.major', 'Chuyên')}</Text>
+                    <View style={styles.chipRow}>
+                      {MAJORS.map((m) => (
+                        <Chip key={m} label={m} active={major === m} onPress={() => setClass(grade, major === m ? "" : m)} />
+                      ))}
+                    </View>
+                    {profileData.class_name ? (
+                      <Text style={{ marginTop: 10, fontSize: 15, color: theme.text }}>
+                        {t('profile.class')}: <Text style={{ fontWeight: "600" }}>{profileData.class_name}</Text>
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })()}
             </Field>
             <Field icon="location-outline" color={ACCENT.notifications} label={t('profile.address')} rowBorder={rowBorder} theme={theme} isDarkMode={isDarkMode}>
               <TextInput
@@ -538,6 +598,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase", marginBottom: 2 },
   fieldHintRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
   fieldHint: { flex: 1, fontSize: 13 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, borderWidth: 1 },
   fieldError: { fontSize: 14, color: "#FF3B30", marginTop: 4 },
   input: { fontSize: 16, minHeight: 28, paddingVertical: 4, paddingHorizontal: 0 },
   bioInput: { minHeight: 72, textAlignVertical: "top" },

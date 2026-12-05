@@ -2034,7 +2034,10 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
         // Name style + avatar frame of the author (drawn on the tray and viewer)
         profileTheme: user.profile_theme || null,
         avatarSource: {
-          uri: `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
+          uri:
+            user.avatar_url ||
+            user.profile_picture ||
+            `https://api.chuyenbienhoa.com/v1.0/users/${user.username}/avatar`,
         },
         stories: user.stories.map((story) => {
           const mediaUrl = resolveStoryMediaUrl(story);
@@ -2687,6 +2690,7 @@ const HomeScreen = ({ navigation, route, scrollTriggerRef }) => {
                     <UserNameRow
                       name={user.name}
                       theme={user.profileTheme}
+                      maxLines={2}
                       containerStyle={{ padding: 6 }}
                       style={{
                         fontSize: 12.5,
@@ -3743,7 +3747,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    height: 56,
+    minHeight: 68,
     justifyContent: "flex-end",
   },
   replyBar: {

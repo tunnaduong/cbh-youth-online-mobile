@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
@@ -12,27 +13,29 @@ import { scheduleOnRN } from "react-native-worklets";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "../contexts/ThemeContext";
-import { LiquidGlassView, androidGlassPerfProps, glassTint } from "./GlassModules";
+import { LiquidGlassView, isIOS26Glass, androidGlassPerfProps, glassTint } from "./GlassModules";
 
 // ---------------------------------------------------------------------------
 // LiquidTabBar - the glass capsule behind the main bottom bar and the chat
 // gallery switcher, with an iOS 26-style "liquid" selection pill:
+//   - on iOS 26+, the outer bar is a pure untinted native UIGlassEffect
+//     (variant="regular", interactive) and pressing/dragging lifts a nested
+//     native clear UIGlassEffect (variant="clear") pill behind the icons so
+//     the icons always stay razor sharp on top of the glass;
 //   - the pill can be grabbed anywhere on the bar and dragged; it follows the
 //     finger, rubber-bands past the ends and springs to the nearest tab;
 //   - it stretches along the drag with speed and squashes across it, and grows
-//     a little while held (the lens lifting off the glass);
-//   - the icons under it swell and swap to their active look as it passes, and
+//     while held;
+//   - the icons above it swell and swap to their active look as it passes, and
 //     their neighbours are nudged aside, as if the glass displaced them.
-// Everything animated runs on the UI thread (Reanimated shared values) so it
-// stays smooth on Android, where the glass behind it is already a per-frame
-// shader - which is also why the pill is plain Views and never a second glass
-// view. Taps and long-presses still go to the buttons: the pan only activates
-// after a horizontal move.
+// On Android and iOS < 26 the pill stays plain Views (no second per-frame AGSL
+// shader on Android). Taps and long-presses still go to the buttons: the pan
+// only activates after a horizontal move.
 // ---------------------------------------------------------------------------
 
-const IS_IOS_26_PLUS = Platform.OS === "ios" && parseInt(Platform.Version, 10) >= 26;
 const SPRING = { damping: 17, stiffness: 230, mass: 0.8 };
-const PRESS_SPRING = { damping: 14, stiffness: 260, mass: 0.6 };
+const PRESS_SPRING = { damping: 16, stiffness: 280, mass: 0.55 };
+const RELEASE_TIMING = { duration: 200, easing: Easing.out(Easing.cubic) };
 
 const clamp = (v, lo, hi) => {
   "worklet";
@@ -58,6 +61,7 @@ const TabItem = memo(
     activeColor,
     badgeBorderColor,
     reduceMotion,
+    useNativeIos26Glass,
     onPress,
   }) => {
     const proximity = useAnimatedStyle(() => {
@@ -84,6 +88,38 @@ const TabItem = memo(
     });
 
     const badge = item.badge || 0;
+    const content = (
+      <Animated.View style={[styles.iconWrap, wrapper]}>
+        <Animated.View style={proximity}>
+          {item.render({ focused: false, color: inactiveColor })}
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.iconWrap, activeLayer]}>
+          {item.render({ focused: true, color: activeColor })}
+        </Animated.View>
+        {badge > 0 && (
+          <View style={[styles.badge, { borderColor: badgeBorderColor }]}>
+            <Text style={styles.badgeText}>{badge > 99 ? "99+" : badge}</Text>
+          </View>
+        )}
+      </Animated.View>
+    );
+
+    if (useNativeIos26Glass) {
+      return (
+        <Pressable
+          style={styles.button}
+          onPress={() => onPress(item.key)}
+          onLongPress={item.onLongPress}
+          delayLongPress={450}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: !!item.focused }}
+          accessibilityLabel={item.label}
+        >
+          {content}
+        </Pressable>
+      );
+    }
+
     return (
       <TouchableOpacity
         style={styles.button}
@@ -95,19 +131,7 @@ const TabItem = memo(
         accessibilityState={{ selected: !!item.focused }}
         accessibilityLabel={item.label}
       >
-        <Animated.View style={[styles.iconWrap, wrapper]}>
-          <Animated.View style={proximity}>
-            {item.render({ focused: false, color: inactiveColor })}
-          </Animated.View>
-          <Animated.View style={[StyleSheet.absoluteFill, styles.iconWrap, activeLayer]}>
-            {item.render({ focused: true, color: activeColor })}
-          </Animated.View>
-          {badge > 0 && (
-            <View style={[styles.badge, { borderColor: badgeBorderColor }]}>
-              <Text style={styles.badgeText}>{badge > 99 ? "99+" : badge}</Text>
-            </View>
-          )}
-        </Animated.View>
+        {content}
       </TouchableOpacity>
     );
   }
@@ -127,9 +151,11 @@ const LiquidTabBar = ({
   const count = items.length;
   const activeIndex = Math.max(0, items.findIndex((i) => i.key === activeKey));
   const pillHeight = height - inset * 2;
+  const pillRadius = Math.round(pillHeight / 2);
 
   const [track, setTrack] = useState({ w: 0, h: 0 });
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [lensActive, setLensActive] = useState(false);
   useEffect(() => {
     let mounted = true;
     AccessibilityInfo.isReduceMotionEnabled?.()
@@ -142,6 +168,9 @@ const LiquidTabBar = ({
     };
   }, []);
 
+  const flatGlass = !!LiquidGlassView && !liquidGlassEnabled;
+  const useNativeIos26Glass = isIOS26Glass && !!LiquidGlassView && liquidGlassEnabled;
+
   const slotPx = count > 0 ? track.w / count : 0;
   const slot = useSharedValue(0);
   const x = useSharedValue(0);
@@ -150,36 +179,55 @@ const LiquidTabBar = ({
   const startX = useSharedValue(0);
   const lastIdx = useSharedValue(activeIndex);
   const dragging = useSharedValue(0);
+  const grabbed = useSharedValue(0);
+  const ios26LensSV = useSharedValue(useNativeIos26Glass ? 1 : 0);
   const measured = useRef(false);
+  const skipNextSpringRef = useRef(-1);
 
-  const flatGlass = !!LiquidGlassView && !liquidGlassEnabled;
-  const useNativeIos26Glass = IS_IOS_26_PLUS && !!LiquidGlassView && liquidGlassEnabled;
-  // The bar clips its children unless it is the native iOS 26 glass; a clipped
-  // bar must not let the held pill grow past the inset.
-  const maxGrow = useNativeIos26Glass ? 0.12 : Math.min(0.12, (inset - 1) / pillHeight);
+  useEffect(() => {
+    ios26LensSV.value = useNativeIos26Glass ? 1 : 0;
+    if (!useNativeIos26Glass) {
+      setLensActive(false);
+    }
+  }, [useNativeIos26Glass, ios26LensSV]);
+
+  // Keep held growth proportional inside the bar inset so the nested glass
+  // pill stays cleanly framed inside the outer capsule without colliding with
+  // its top/bottom rims.
+  const maxGrow = useNativeIos26Glass ? 0.08 : Math.min(0.12, (inset - 1) / pillHeight);
   const stretchOn = !reduceMotion;
 
   const surface = isDarkMode ? "rgba(22, 22, 26, 0.86)" : "rgba(255, 255, 255, 0.86)";
   const border = isDarkMode ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.07)";
-  const indicatorColor = isDarkMode ? "rgba(255, 255, 255, 0.15)" : "rgba(0, 0, 0, 0.075)";
+  const indicatorColor = isDarkMode ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.065)";
   const heldFill = isDarkMode ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.55)";
   const heldRim = isDarkMode ? "rgba(255, 255, 255, 0.42)" : "rgba(255, 255, 255, 0.95)";
   const activeColor = isDarkMode ? "#FFFFFF" : "#111827";
   const inactiveColor = isDarkMode ? "rgba(255, 255, 255, 0.72)" : "rgba(17, 24, 39, 0.78)";
-  const tabGlassTint = useNativeIos26Glass
-    ? isDarkMode
-      ? "rgba(18, 18, 22, 0.28)"
-      : "rgba(255, 255, 255, 0.22)"
-    : glassTint(isDarkMode);
+  // On iOS 26+, leave tintColor undefined so UIGlassEffect renders Apple's pure
+  // adaptive Liquid Glass (no dark/white pigment wash muting specular highlights
+  // or optical refraction); Appearance.setColorScheme handles dark/light mode.
+  const tabGlassTint = useNativeIos26Glass ? undefined : glassTint(isDarkMode);
+
+  const activateLens = useCallback(() => {
+    setLensActive(true);
+  }, []);
+  const deactivateLens = useCallback(() => {
+    setLensActive(false);
+  }, []);
 
   // Keep the shared slot width and position in step with layout / navigation.
   useEffect(() => {
     slot.value = slotPx;
     if (slotPx <= 0) return;
     const target = activeIndex * slotPx;
+
     if (!measured.current) {
       measured.current = true;
       x.value = target;
+    } else if (skipNextSpringRef.current === activeIndex) {
+      // Drag release already launched the velocity-preserving landing spring.
+      skipNextSpringRef.current = -1;
     } else if (!dragging.value) {
       x.value = reduceMotion ? withTiming(target, { duration: 160 }) : withSpring(target, SPRING);
     }
@@ -195,7 +243,10 @@ const LiquidTabBar = ({
   const choose = useCallback(
     (index) => {
       const item = items[index];
-      if (item && item.key !== activeKey) onSelect(item.key);
+      if (item && item.key !== activeKey) {
+        skipNextSpringRef.current = index;
+        onSelect(item.key);
+      }
     },
     [items, activeKey, onSelect]
   );
@@ -211,7 +262,11 @@ const LiquidTabBar = ({
       if (s <= 0) return;
       // Pressing on the pill itself makes the lens "grab" right away.
       if (e.x >= x.value && e.x <= x.value + s) {
+        grabbed.value = 1;
         pressed.value = withSpring(1, PRESS_SPRING);
+        if (ios26LensSV.value) {
+          scheduleOnRN(activateLens);
+        }
         scheduleOnRN(grab);
       }
     },
@@ -220,6 +275,10 @@ const LiquidTabBar = ({
       const s = slot.value;
       if (s <= 0) return;
       dragging.value = 1;
+      grabbed.value = 1;
+      if (ios26LensSV.value) {
+        scheduleOnRN(activateLens);
+      }
       // Dragging from elsewhere on the bar: the pill jumps under the finger.
       const inside = e.x >= x.value && e.x <= x.value + s;
       if (!inside) {
@@ -256,32 +315,62 @@ const LiquidTabBar = ({
       const projected = x.value + e.velocityX * 0.1;
       const idx = clamp(Math.round(projected / s), 0, count - 1);
       x.value = withSpring(idx * s, { ...SPRING, velocity: e.velocityX });
-      vel.value = withTiming(0, { duration: 380 });
+      vel.value = withTiming(0, { duration: 320 });
       scheduleOnRN(choose, idx);
     },
     onFinalize: () => {
       "worklet";
-      pressed.value = withSpring(0, PRESS_SPRING);
+      if (!grabbed.value) return;
+      grabbed.value = 0;
+      dragging.value = 0;
+      // Deterministic release timing ensures the clear glass pill always hands
+      // back to the clean resting pill promptly and never lingers at rest.
+      pressed.value = withTiming(0, RELEASE_TIMING, (finished) => {
+        "worklet";
+        if (finished && !dragging.value && !grabbed.value && ios26LensSV.value) {
+          scheduleOnRN(deactivateLens);
+        }
+      });
     },
   });
 
   const pillStyle = useAnimatedStyle(() => {
     const s = slot.value;
     const absV = Math.abs(vel.value);
-    const stretch = stretchOn ? clamp(absV / 3600, 0, 0.24) : 0;
+    const stretch = stretchOn ? clamp(absV / 3600, 0, 0.22) : 0;
     const grow = stretchOn ? maxGrow * pressed.value : 0;
     const sx = 1 + stretch + grow;
-    const sy = 1 - stretch * 0.34 + grow;
-    // Scale is about the centre, so shift by half the extra width to keep the
-    // trailing edge where it was and let the leading edge stretch.
+    const sy = 1 - stretch * 0.3 + grow;
+    // Offset only by velocity stretch so holding in place expands symmetrically.
     const dir = vel.value >= 0 ? 1 : -1;
-    const lead = dir * (sx - 1) * s * 0.5;
+    const lead = dir * stretch * s * 0.5;
+    const restingOpacity = ios26LensSV.value
+      ? interpolate(pressed.value, [0, 0.25], [1, 0], Extrapolation.CLAMP)
+      : 1;
     return {
       width: s,
-      opacity: s > 0 ? 1 : 0,
+      opacity: s > 0 ? restingOpacity : 0,
       transform: [{ translateX: x.value + lead }, { scaleX: sx }, { scaleY: sy }],
     };
   });
+
+  // Never animate opacity on a UIVisualEffectView (breaks native iOS 26 glass
+  // compositing); transform-only motion keeps the nested glass pill crisp.
+  const lensStyle = useAnimatedStyle(() => {
+    const s = slot.value;
+    const absV = Math.abs(vel.value);
+    const stretch = stretchOn ? clamp(absV / 3600, 0, 0.22) : 0;
+    const grow = stretchOn ? maxGrow * pressed.value : 0;
+    const sx = 1 + stretch + grow;
+    const sy = 1 - stretch * 0.3 + grow;
+    const dir = vel.value >= 0 ? 1 : -1;
+    const lead = dir * stretch * s * 0.5;
+    return {
+      width: s,
+      transform: [{ translateX: x.value + lead }, { scaleX: sx }, { scaleY: sy }],
+    };
+  });
+
   const heldStyle = useAnimatedStyle(() => ({ opacity: pressed.value }));
 
   const NavGlassWrapper = LiquidGlassView ?? View;
@@ -293,7 +382,7 @@ const LiquidTabBar = ({
             variant: "regular",
             interactive: true,
             tintColor: tabGlassTint,
-            borderRadius: radius,
+            borderRadius: Math.round(radius),
             ...androidGlassPerfProps,
           }
         : {})}
@@ -309,9 +398,9 @@ const LiquidTabBar = ({
           borderColor: border,
           flexDirection: "row",
           alignItems: "center",
-          elevation: 10,
+          elevation: useNativeIos26Glass ? 0 : 10,
           shadowColor: "#000",
-          shadowOpacity: isDarkMode ? 0.32 : 0.12,
+          shadowOpacity: useNativeIos26Glass ? 0 : isDarkMode ? 0.32 : 0.12,
           shadowOffset: { width: 0, height: 6 },
           shadowRadius: 16,
           overflow: useNativeIos26Glass ? "visible" : "hidden",
@@ -348,22 +437,52 @@ const LiquidTabBar = ({
                 pillStyle,
               ]}
             >
-              {/* The held lens: brighter body and a light-catching rim. */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  StyleSheet.absoluteFill,
-                  {
-                    borderRadius: pillHeight / 2,
-                    backgroundColor: heldFill,
-                    borderWidth: 1,
-                    borderColor: heldRim,
-                  },
-                  heldStyle,
-                ]}
+              {!useNativeIos26Glass && (
+                /* Non-iOS-26 held lens fallback: brighter body and a light-catching rim. */
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      borderRadius: pillHeight / 2,
+                      backgroundColor: heldFill,
+                      borderWidth: 1,
+                      borderColor: heldRim,
+                    },
+                    heldStyle,
+                  ]}
+                />
+              )}
+            </Animated.View>
+          )}
+
+          {/* Native iOS 26 clear Liquid Glass selection pill: nested inside the
+              regular glass bar BEHIND the tab icons so the glass refracts the
+              bar & backdrop while every icon stays 100% razor sharp on top. */}
+          {useNativeIos26Glass && lensActive && slotPx > 0 && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                {
+                  position: "absolute",
+                  left: 0,
+                  top: (track.h - pillHeight) / 2,
+                  width: slotPx,
+                  height: pillHeight,
+                  borderRadius: pillHeight / 2,
+                },
+                lensStyle,
+              ]}
+            >
+              <LiquidGlassView
+                variant="clear"
+                interactive={false}
+                borderRadius={pillRadius}
+                style={styles.lensGlass}
               />
             </Animated.View>
           )}
+
           {items.map((item, index) => (
             <TabItem
               key={item.key}
@@ -376,6 +495,7 @@ const LiquidTabBar = ({
               activeColor={activeColor}
               badgeBorderColor={isDarkMode ? "#1E1E24" : "#FFFFFF"}
               reduceMotion={reduceMotion}
+              useNativeIos26Glass={useNativeIos26Glass}
               onPress={onSelect}
             />
           ))}
@@ -393,6 +513,12 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
     flexDirection: "row",
     alignItems: "center",
+  },
+  lensGlass: {
+    flex: 1,
+    width: "100%",
+    height: "100%",
+    backgroundColor: "transparent",
   },
   button: {
     flex: 1,
