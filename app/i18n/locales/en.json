@@ -1360,7 +1360,8 @@
     "activityHistory": "Activity History",
     "archive": "Archive",
     "shareProfile": "Share profile",
-    "shareMessage": "Check out {{name}} (@{{username}}) on CBH Youth Online"
+    "shareMessage": "Check out {{name}} (@{{username}}) on CBH Youth Online",
+    "shareSent": "Profile shared"
   },
   "editProfile": {
     "saving": "Saving...",

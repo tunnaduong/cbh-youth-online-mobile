@@ -1347,7 +1347,8 @@
     "activityHistory": "Lịch sử hoạt động",
     "archive": "Lưu trữ",
     "shareProfile": "Chia sẻ trang cá nhân",
-    "shareMessage": "Xem trang cá nhân của {{name}} (@{{username}}) trên CBH Youth Online"
+    "shareMessage": "Xem trang cá nhân của {{name}} (@{{username}}) trên CBH Youth Online",
+    "shareSent": "Đã chia sẻ trang cá nhân"
   },
   "editProfile": {
     "saving": "Đang lưu...",

@@ -18,7 +18,6 @@ import {
   Animated,
   Modal,
   Pressable,
-  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -42,6 +41,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedContext } from "../../../contexts/FeedContext";
 import FastImage from "../../../components/FastImage";
 import ReportModal from "../../../components/ReportModal";
+import ShareProfileModal from "../../../components/ShareProfileModal";
 import LiquidButtonGroup from "../../../components/LiquidButtonGroup";
 import { AndroidGlassBackdrop } from "../../../components/GlassModules";
 import { ACCENT, tint } from "../../../components/settings/SettingsUI";
@@ -179,6 +179,7 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
   const likedAbortRef = useRef(null);
   const [followed, setFollowed] = useState(false);
   const [reportModalVisible, setReportModalVisible] = useState(false);
+  const [shareModalVisible, setShareModalVisible] = useState(false);
   const [showMilestonesModal, setShowMilestonesModal] = useState(false);
   const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
   const { t } = useTranslation();
@@ -464,32 +465,11 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
     }
   };
 
-  const handleShareProfile = useCallback(async () => {
+  const handleShareProfile = useCallback(() => {
     const targetUsername = userData?.username || userId;
     if (!targetUsername) return;
-    const profileUrl = `https://chuyenbienhoa.com/${encodeURIComponent(targetUsername)}`;
-    const displayName = userData?.profile?.profile_name || targetUsername;
-    const message = t("profile.shareMessage", {
-      name: displayName,
-      username: targetUsername,
-    });
-    try {
-      if (Platform.OS === "ios") {
-        await Share.share({
-          message,
-          url: profileUrl,
-          title: displayName,
-        });
-      } else {
-        await Share.share({
-          message: `${message}\n${profileUrl}`,
-          title: displayName,
-        });
-      }
-    } catch (error) {
-      console.warn("[ProfileScreen] Error sharing profile:", error?.message || error);
-    }
-  }, [userData?.username, userData?.profile?.profile_name, userId, t]);
+    setShareModalVisible(true);
+  }, [userData?.username, userId]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -1637,6 +1617,14 @@ const ProfileScreen = ({ route, navigation, isTab = false, scrollTriggerRef }) =
           visible={reportModalVisible}
           onClose={() => setReportModalVisible(false)}
           onSubmit={handleReportSubmit}
+        />
+        <ShareProfileModal
+          visible={shareModalVisible}
+          profile={{
+            username: userData?.username || userId,
+            profileName: userData?.profile?.profile_name || userData?.username || userId,
+          }}
+          onClose={() => setShareModalVisible(false)}
         />
         <ImageViewing
           images={[

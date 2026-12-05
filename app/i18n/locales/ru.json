@@ -1373,7 +1373,8 @@
     "activityHistory": "История активности",
     "archive": "Архив",
     "shareProfile": "Поделиться профилем",
-    "shareMessage": "Посмотрите профиль {{name}} (@{{username}}) в CBH Youth Online"
+    "shareMessage": "Посмотрите профиль {{name}} (@{{username}}) в CBH Youth Online",
+    "shareSent": "Профиль отправлен"
   },
   "editProfile": {
     "saving": "Сохранение...",
