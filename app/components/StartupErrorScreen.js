@@ -77,10 +77,18 @@ const writeAttempt = async (id) => {
   } catch {}
 };
 
-// status: idle | checking | downloading | applying | none | failed | blocked | unsupported
+// status: idle | checking | downloading | applying | rolling_back | none | failed | blocked | rollback_failed | unsupported
 function useRecoveryUpdate() {
   const [status, setStatus] = React.useState("idle");
-  const busy = React.useRef(false);
+  const [isOtaActive] = React.useState(() => {
+    try {
+      const Updates = require("expo-updates");
+      return !__DEV__ && Boolean(Updates?.isEnabled) && !Updates.isEmbeddedLaunch && Boolean(Updates.updateId);
+    } catch {
+      return false;
+    }
+  });
+  const busy = React.useRef(null); // null | "check" | "download" | "rollback"
 
   const run = React.useCallback(async (manual = false) => {
     if (busy.current) return;
@@ -95,10 +103,11 @@ function useRecoveryUpdate() {
       setStatus("unsupported");
       return;
     }
-    busy.current = true;
+    busy.current = "check";
     try {
       setStatus("checking");
       const check = await Updates.checkForUpdateAsync();
+      if (busy.current === "rollback") return;
       const targetId = check?.isRollBackToEmbedded
         ? "rollback-to-embedded"
         : check?.manifest?.id || null;
@@ -117,6 +126,7 @@ function useRecoveryUpdate() {
         setStatus("blocked");
         return;
       }
+      busy.current = "download";
       setStatus("downloading");
       await Updates.fetchUpdateAsync();
       setStatus("applying");
@@ -126,9 +136,117 @@ function useRecoveryUpdate() {
         await Updates.reloadAsync();
       }
     } catch {
-      setStatus("failed");
+      if (busy.current !== "rollback") {
+        setStatus("failed");
+      }
     } finally {
-      busy.current = false;
+      if (busy.current !== "rollback") {
+        busy.current = null;
+      }
+    }
+  }, []);
+
+  const rollback = React.useCallback(async () => {
+    if (busy.current === "download" || busy.current === "rollback") return;
+    let Updates;
+    try {
+      Updates = require("expo-updates");
+    } catch {
+      return;
+    }
+    if (__DEV__ || !Updates?.isEnabled || Updates.isEmbeddedLaunch) return;
+
+    const canUseExtraParams = typeof Updates.setExtraParamAsync === "function";
+    const canOverrideHeaders = typeof Updates.setUpdateRequestHeadersOverride === "function";
+    if (!canUseExtraParams && !canOverrideHeaders) {
+      setStatus("rollback_failed");
+      return;
+    }
+
+    busy.current = "rollback";
+    setStatus("rolling_back");
+    let storage = null;
+    try {
+      storage = require("../global/storage")?.storage || null;
+    } catch {}
+
+    const channel =
+      Updates?.manifest?.metadata?.channel ||
+      Updates?.channel ||
+      storage?.getString?.("ota_channel") ||
+      "production";
+    const launchedCommitMs =
+      Updates?.createdAt?.getTime?.() ||
+      storage?.getNumber?.("ota_active_created_at") ||
+      0;
+    let rollbackSucceeded = false;
+
+    try {
+      if (canUseExtraParams) {
+        if (canOverrideHeaders) {
+          try {
+            Updates.setUpdateRequestHeadersOverride(null);
+          } catch {}
+        }
+        await Updates.setExtraParamAsync("reupdate", null);
+        await Updates.setExtraParamAsync("embedded_ms", null);
+        await Updates.setExtraParamAsync("rollback", "1");
+        if (launchedCommitMs > 0) {
+          await Updates.setExtraParamAsync("launched_ms", String(launchedCommitMs));
+        }
+      } else {
+        Updates.setUpdateRequestHeadersOverride({
+          "expo-channel-name": `${channel}-rollback`,
+        });
+      }
+
+      const result = await Updates.fetchUpdateAsync();
+      if (!result?.isRollBackToEmbedded) {
+        setStatus("rollback_failed");
+        return;
+      }
+
+      rollbackSucceeded = true;
+      try {
+        if (storage) {
+          for (const key of [
+            "ota_active_update_id",
+            "ota_active_build_number",
+            "ota_active_created_at",
+            "ota_active_changelog",
+            "ota_active_is_mandatory",
+            "ota_force_reupdate_channel",
+            "ota_apply_attempt_id",
+            "ota_prompt_skipped_id",
+          ]) {
+            if (storage.contains(key)) storage.delete(key);
+          }
+          storage.set("ota_user_rolled_back", true);
+          storage.set("ota_pending_rollback", true);
+          storage.set("ota_pending_rollback_channel", channel);
+        }
+      } catch {}
+
+      setStatus("applying");
+      await new Promise((r) => setTimeout(r, 200));
+      if (!trySafeNativeRestart()) {
+        await Updates.reloadAsync();
+      }
+    } catch {
+      setStatus("rollback_failed");
+    } finally {
+      if (canUseExtraParams) {
+        try {
+          await Updates.setExtraParamAsync("rollback", null);
+          await Updates.setExtraParamAsync("launched_ms", null);
+        } catch {}
+      }
+      if (rollbackSucceeded && !canUseExtraParams && canOverrideHeaders) {
+        try {
+          Updates.setUpdateRequestHeadersOverride(null);
+        } catch {}
+      }
+      busy.current = null;
     }
   }, []);
 
@@ -142,7 +260,7 @@ function useRecoveryUpdate() {
     return () => sub?.remove?.();
   }, [run]);
 
-  return { status, retry: () => run(true) };
+  return { status, isOtaActive, retry: () => run(true), rollback };
 }
 
 const copy = async (text) => {
@@ -234,8 +352,8 @@ const diagnostics = () => {
 export default function StartupErrorScreen({ error }) {
   const dark = useColorScheme() === "dark";
   const [copied, setCopied] = React.useState(false);
-  const { status: otaStatus, retry: retryOta } = useRecoveryUpdate();
-  const updating = otaStatus === "downloading" || otaStatus === "applying";
+  const { status: otaStatus, isOtaActive, retry: retryOta, rollback: rollbackOta } = useRecoveryUpdate();
+  const updating = otaStatus === "downloading" || otaStatus === "applying" || otaStatus === "rolling_back";
   const details = React.useMemo(
     () =>
       [
@@ -262,7 +380,13 @@ export default function StartupErrorScreen({ error }) {
           "Hãy thử mở lại. Nếu lỗi vẫn còn, sao chép nội dung bên dưới và gửi cho đội ngũ CBH Youth Online."
         )}
       </Text>
-      <OtaStatusCard status={otaStatus} dark={dark} onRetry={retryOta} />
+      <OtaStatusCard
+        status={otaStatus}
+        dark={dark}
+        isOtaActive={isOtaActive}
+        onRetry={retryOta}
+        onRollback={rollbackOta}
+      />
       <ScrollView style={[styles.details, { borderColor: dark ? "#333" : "#ddd" }]}>
         <Text selectable style={[styles.mono, { color: fg }]}>
           {details}
@@ -287,7 +411,9 @@ export default function StartupErrorScreen({ error }) {
         <View style={[styles.overlay, { backgroundColor: dark ? "#111" : "#fff" }]}>
           <ActivityIndicator size="large" color="#319527" />
           <Text style={[styles.overlayTitle, { color: fg }]}>
-            {otaStatus === "applying"
+            {otaStatus === "rolling_back"
+              ? tr("startupError.otaRollingBack", "Đang khôi phục về bản gốc...")
+              : otaStatus === "applying"
               ? tr("startupError.otaApplying", "Đang khởi động lại với bản mới...")
               : tr("startupError.otaDownloading", "Đang tải bản cập nhật sửa lỗi...")}
           </Text>
@@ -301,8 +427,14 @@ export default function StartupErrorScreen({ error }) {
 }
 
 // One line under the intro saying what the update check found.
-function OtaStatusCard({ status, dark, onRetry }) {
-  if (status === "idle" || status === "unsupported" || status === "downloading" || status === "applying") {
+function OtaStatusCard({ status, dark, isOtaActive, onRetry, onRollback }) {
+  if (
+    status === "idle" ||
+    status === "unsupported" ||
+    status === "downloading" ||
+    status === "applying" ||
+    status === "rolling_back"
+  ) {
     return null;
   }
   const sub = dark ? "#aaa" : "#555";
@@ -311,20 +443,42 @@ function OtaStatusCard({ status, dark, onRetry }) {
     none: tr("startupError.otaNone", "Chưa có bản cập nhật mới. Ứng dụng sẽ tự kiểm tra lại khi bạn quay lại."),
     failed: tr("startupError.otaFailed", "Không kiểm tra được bản cập nhật. Hãy kiểm tra kết nối mạng."),
     blocked: tr("startupError.otaBlocked", "Bản cập nhật đã được cài nhưng ứng dụng vẫn lỗi."),
+    rollback_failed: tr(
+      "startupError.otaRollbackFailed",
+      "Không thể khôi phục về bản gốc. Hãy kiểm tra kết nối mạng."
+    ),
   }[status];
-  const canRetry = status === "none" || status === "failed" || status === "blocked";
+  const canRetry = status === "none" || status === "failed" || status === "blocked" || status === "rollback_failed";
+  const canRollback = isOtaActive;
+  const checkLabel =
+    status === "blocked"
+      ? tr("startupError.otaRetry", "Cài lại")
+      : tr("startupError.otaCheck", "Kiểm tra");
+
   return (
     <View style={[styles.otaCard, { borderColor: "#319527" }]}>
-      {status === "checking" ? <ActivityIndicator size="small" color="#319527" /> : null}
-      <Text style={[styles.otaText, { color: sub }]}>{text}</Text>
-      {canRetry ? (
-        <TouchableOpacity onPress={onRetry} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Text style={styles.otaAction}>
-            {status === "blocked"
-              ? tr("startupError.otaRetry", "Cài lại")
-              : tr("startupError.otaCheck", "Kiểm tra")}
-          </Text>
-        </TouchableOpacity>
+      <View style={styles.otaRow}>
+        {status === "checking" ? <ActivityIndicator size="small" color="#319527" /> : null}
+        <Text style={[styles.otaText, { color: sub }]}>{text}</Text>
+        {canRetry && !canRollback ? (
+          <TouchableOpacity onPress={onRetry} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={styles.otaAction}>{checkLabel}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+      {canRollback ? (
+        <View style={styles.otaActions}>
+          {canRetry ? (
+            <TouchableOpacity onPress={onRetry} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.otaAction}>{checkLabel}</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity onPress={onRollback} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={[styles.otaAction, { color: "#EF4444" }]}>
+              {tr("startupError.otaRollback", "Về bản gốc")}
+            </Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
     </View>
   );
@@ -341,13 +495,22 @@ const styles = StyleSheet.create({
   secondary: { borderWidth: 1.5 },
   buttonText: { fontSize: 15, fontWeight: "600" },
   otaCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
     borderWidth: 1,
     borderRadius: 12,
     padding: 10,
     marginBottom: 16,
+  },
+  otaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  otaActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 16,
+    marginTop: 8,
   },
   otaText: { flex: 1, fontSize: 13, lineHeight: 18 },
   otaAction: { color: "#319527", fontSize: 14, fontWeight: "700" },

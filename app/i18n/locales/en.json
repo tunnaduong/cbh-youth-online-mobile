@@ -13,6 +13,9 @@
     "otaRetry": "Install again",
     "otaDownloading": "Downloading a fix update...",
     "otaApplying": "Restarting with the new version...",
+    "otaRollback": "Restore original",
+    "otaRollingBack": "Restoring original version...",
+    "otaRollbackFailed": "Couldn't restore the original version. Check your connection.",
     "otaWait": "The app will reopen by itself when done. Don't close it."
   },
   "time": {
