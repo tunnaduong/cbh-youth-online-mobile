@@ -21,6 +21,7 @@ import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
 import { useTranslation } from "react-i18next";
 import { getWrappedStats, isRequestCanceled } from "../../../services/api/Api";
+import { getWrappedYear, isWrappedSeason } from "../../../utils/wrappedSeason";
 import { useStatusBarStyle } from "../../../hooks/useStatusBarUpdate";
 import WrappedCard from "./WrappedCard";
 import { buildWrappedSlides, SLIDE_GLOW_COLORS } from "./wrappedUtils";
@@ -28,7 +29,7 @@ import { buildWrappedSlides, SLIDE_GLOW_COLORS } from "./wrappedUtils";
 const STORY_DURATION_MS = 7000;
 const WRAPPED_WEB_URL = "https://cbh.onl/wrapped";
 
-export default function WrappedScreen({ navigation }) {
+export default function WrappedScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { t } = useTranslation();
@@ -69,7 +70,15 @@ export default function WrappedScreen({ navigation }) {
     };
   }, [screenWidth]);
 
+  const requestedYear = Number(route?.params?.year);
+  const wrappedYear = Number.isFinite(requestedYear) && requestedYear >= 2024 ? requestedYear : getWrappedYear();
+  const isAvailable = isWrappedSeason() || (Number.isFinite(requestedYear) && requestedYear >= 2024);
+
   const loadWrapped = useCallback(async () => {
+    if (!isAvailable) {
+      setLoading(false);
+      return;
+    }
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -79,7 +88,7 @@ export default function WrappedScreen({ navigation }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await getWrappedStats(2026, { signal: controller.signal });
+      const res = await getWrappedStats(wrappedYear, { signal: controller.signal });
       if (controller.signal.aborted) return;
 
       const payload = res?.data;
@@ -98,7 +107,8 @@ export default function WrappedScreen({ navigation }) {
       console.warn("[WrappedScreen] fetch failed:", err?.message || err);
       setError(
         t("wrapped.loadError", {
-          defaultValue: "Không thể tải dữ liệu CBH Wrapped 2026. Vui lòng thử lại.",
+          year: wrappedYear,
+          defaultValue: `Không thể tải dữ liệu CBH Wrapped ${wrappedYear}. Vui lòng thử lại.`,
         })
       );
     } finally {
@@ -195,7 +205,8 @@ export default function WrappedScreen({ navigation }) {
         mimeType: "image/png",
         UTI: "public.png",
         dialogTitle: t("wrapped.shareDialogTitle", {
-          defaultValue: "Chia sẻ CBH Wrapped 2026 lên Facebook, Instagram...",
+          year: wrappedYear,
+          defaultValue: `Chia sẻ CBH Wrapped ${wrappedYear} lên Facebook, Instagram...`,
         }),
       });
     } catch (err) {
@@ -251,7 +262,8 @@ export default function WrappedScreen({ navigation }) {
       Toast.show({
         type: "success",
         text1: t("wrapped.savedSuccess", {
-          defaultValue: "Đã lưu ảnh Wrapped 2026 vào thư viện!",
+          year: wrappedYear,
+          defaultValue: `Đã lưu ảnh Wrapped ${wrappedYear} vào thư viện!`,
         }),
       });
     } catch (err) {
@@ -364,7 +376,7 @@ export default function WrappedScreen({ navigation }) {
         ) : (
           <View style={styles.titleChip}>
             <Ionicons name="sparkles" size={14} color="#6EE7B7" />
-            <Text style={styles.titleChipText}>CBH Wrapped 2026</Text>
+            <Text style={styles.titleChipText}>CBH Wrapped {wrappedYear}</Text>
           </View>
         )}
 
@@ -383,11 +395,27 @@ export default function WrappedScreen({ navigation }) {
       </View>
 
       {/* Main Content */}
-      {loading ? (
+      {!isAvailable ? (
+        <View style={styles.centerState}>
+          <Ionicons name="sparkles-outline" size={44} color="#6EE7B7" />
+          <Text style={styles.errorText}>
+            {t("wrapped.offSeason", {
+              defaultValue: "CBH Wrapped sẽ mở lại vào tháng 12 hằng năm.",
+            })}
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => navigation.goBack()}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.retryBtnText}>{t("common.back", { defaultValue: "Quay lại" })}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color="#34D399" />
           <Text style={styles.loadingText}>
-            {t("wrapped.loading", { defaultValue: "Đang tổng hợp dữ liệu 2026..." })}
+            {t("wrapped.loading", { year: wrappedYear, defaultValue: `Đang tổng hợp dữ liệu ${wrappedYear}...` })}
           </Text>
         </View>
       ) : error ? (
@@ -410,7 +438,8 @@ export default function WrappedScreen({ navigation }) {
           <Text style={styles.gridTitle}>
             {t("wrapped.allCardsCount", {
               count: slides.length,
-              defaultValue: `Tất cả ${slides.length} thẻ Wrapped 2026`,
+              year: wrappedYear,
+              defaultValue: `Tất cả ${slides.length} thẻ Wrapped ${wrappedYear}`,
             })}
           </Text>
           <View style={styles.gridWrap}>
@@ -434,7 +463,8 @@ export default function WrappedScreen({ navigation }) {
             <View style={[styles.noticeBar, { maxWidth: controlsWidth }]}>
               <Text numberOfLines={1} style={styles.noticeText}>
                 {t("wrapped.noActivityNote", {
-                  defaultValue: "Bạn chưa có nhiều hoạt động năm 2026.",
+                  year: wrappedYear,
+                  defaultValue: `Bạn chưa có nhiều hoạt động năm ${wrappedYear}.`,
                 })}
               </Text>
               <TouchableOpacity onPress={() => handleModeChange("community")}>

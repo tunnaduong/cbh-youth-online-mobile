@@ -1,5 +1,6 @@
 import * as Api from "./ApiByAxios";
 import axiosInstance from "./axiosInstance";
+import { getWrappedYear } from "../../utils/wrappedSeason";
 import i18n from "../../i18n";
 import { getTwoFactorDeviceToken } from "../../utils/deviceInfo";
 
@@ -1145,6 +1146,6 @@ export const trackAd = (id, type) => {
 };
 
 // CBH Wrapped annual stats
-export const getWrappedStats = (year = 2026, config = {}) => {
+export const getWrappedStats = (year = getWrappedYear(), config = {}) => {
   return Api.getRequest(`/v1.0/wrapped?year=${encodeURIComponent(year)}`, config);
 };

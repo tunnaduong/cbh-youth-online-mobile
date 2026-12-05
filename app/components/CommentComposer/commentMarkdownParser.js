@@ -102,6 +102,15 @@ export function commentMarkdownParser(input) {
         claim(m.index, m.index + m[0].length);
       }
 
+      // Highlight leading /ai or /summary slash commands in green like mentions/chat
+      if (lineStart === 0) {
+        const cmdMatch = work.match(/^\/(ai|summary)(?=\s|$)/i);
+        if (cmdMatch) {
+          add("mention-user", 0, cmdMatch[0].length);
+          claim(0, cmdMatch[0].length);
+        }
+      }
+
       // ||spoiler|| — styled via markdownStyle.mentionReport as a muted pill.
       const spoilerRe = /\|\|([^|\n]+?)\|\|/g;
       while ((m = spoilerRe.exec(work)) !== null) {
