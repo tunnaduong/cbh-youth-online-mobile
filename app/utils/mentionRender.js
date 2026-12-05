@@ -49,9 +49,10 @@ export function linkifyMentionsInHtml(html, validMentions = null, { allowBroadca
     return `<a href="/${username}" class="mention-tag">@${username}</a>`;
   });
   if (enableAiCommands) {
-    result = result.replace(/(<[^>]+>)|((?:^|>|\s)(\/(?:ai|summary))(?=\s|<|$|[.,!?:;]))/gi, (match, tag, _full, _cmd, offset, str) => {
+    result = result.replace(/(<[^>]+>)|(\/(?:ai|summary))(?=\s|<|$|[.,!?:;])/gi, (match, tag, cmd, offset, str) => {
       if (tag) return tag;
-      return match.replace(/(\/(?:ai|summary))/i, '<span class="ai-command-tag">$1</span>');
+      if (offset > 0 && !/[\s>]/.test(str[offset - 1])) return match;
+      return `<span class="ai-command-tag">${cmd}</span>`;
     });
   }
   return preserveCodeBlocks(result);
