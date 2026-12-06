@@ -619,37 +619,55 @@ const MessageRow = React.memo(({
                 />
               </View>
             ) : !item.is_recalled ? (
-              <MentionText
-                style={[
-                  styles.messageText,
-                  {
-                    color: item.is_myself
-                      ? "#FFFFFF"
-                      : theme.text,
-                  },
-                ]}
-                mentions={item.mentions}
-                // 1-1 conversations only ever have the two participants -
-                // @all has no meaning there, so it must render as plain
-                // text instead of a highlighted/tappable mention.
-                allowBroadcastMention={isGroupChat}
-                enableAiCommands
-                isMyMessage={item.is_myself}
-                onMentionPress={(username) =>
-                  navigation.navigate("ProfileScreen", { username })
-                }
-              >
-                {item.sender?.is_ai && !item.is_recalled ? (
-                  <AiTypewriterText
-                    content={item.content}
-                    messageId={item.id}
-                    createdAt={item.created_at}
-                    renderText={(visibleText) => visibleText}
-                  />
-                ) : (
-                  item.content
-                )}
-              </MentionText>
+              item.sender?.is_ai ? (
+                <AiTypewriterText
+                  content={item.content}
+                  messageId={item.id}
+                  createdAt={item.created_at}
+                  renderText={(visibleText) => (
+                    <MentionText
+                      style={[
+                        styles.messageText,
+                        {
+                          color: item.is_myself ? "#FFFFFF" : theme.text,
+                        },
+                      ]}
+                      mentions={item.mentions}
+                      allowBroadcastMention={isGroupChat}
+                      enableAiCommands
+                      isMyMessage={item.is_myself}
+                      onMentionPress={(username) =>
+                        navigation.navigate("ProfileScreen", { username })
+                      }
+                    >
+                      {visibleText}
+                    </MentionText>
+                  )}
+                />
+              ) : (
+                <MentionText
+                  style={[
+                    styles.messageText,
+                    {
+                      color: item.is_myself
+                        ? "#FFFFFF"
+                        : theme.text,
+                    },
+                  ]}
+                  mentions={item.mentions}
+                  // 1-1 conversations only ever have the two participants -
+                  // @all has no meaning there, so it must render as plain
+                  // text instead of a highlighted/tappable mention.
+                  allowBroadcastMention={isGroupChat}
+                  enableAiCommands
+                  isMyMessage={item.is_myself}
+                  onMentionPress={(username) =>
+                    navigation.navigate("ProfileScreen", { username })
+                  }
+                >
+                  {item.content}
+                </MentionText>
+              )
             ) : null}
             {linkPreviewUrl ? (
               <LinkPreviewCard
