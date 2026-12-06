@@ -353,7 +353,6 @@ const ConversationScreen = ({ navigation, route }) => {
     onMessageRecalled,
     onMessageEdited,
     onTyping,
-    onAiStream,
     sendTyping,
   } = useChatSocket();
   // { id, content } | null — message currently being edited
@@ -361,8 +360,6 @@ const ConversationScreen = ({ navigation, route }) => {
   // Keyed by user_id so multiple people (or the AI) can show as typing at
   // once instead of the most recent one clobbering everyone else.
   const [typingUsers, setTypingUsers] = useState({});
-  const [aiStream, setAiStream] = useState(null);
-  const aiStreamTimeoutRef = useRef(null);
   const typingTimeoutsRef = useRef({});
   // A busy conversation can fire onMessageSent/onMessageRead/onMessageDeleted
   // several times within milliseconds of each other (a burst of replies, or
@@ -1393,34 +1390,11 @@ const ConversationScreen = ({ navigation, route }) => {
       );
     };
 
-    const unsubscribeSent = onMessageSent(activeId, (e) => {
-      if (e?.message?.sender?.is_ai) {
-        if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
-        setAiStream(null);
-      }
-      refreshAndScroll(e);
-    });
+    const unsubscribeSent = onMessageSent(activeId, refreshAndScroll);
     const unsubscribeDelivered = onMessageDelivered ? onMessageDelivered(activeId, handleDelivered) : () => {};
     const unsubscribeRead = onMessageRead(activeId, refresh);
     const unsubscribeDeleted = onMessageDeleted(activeId, refresh);
     const unsubscribeTyping = onTyping(activeId, handleTyping);
-    const unsubscribeAiStream = onAiStream(activeId, (e) => {
-      if (!e?.stream_id) return;
-      if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
-      if (e.done) {
-        setAiStream(null);
-        return;
-      }
-      setAiStream({
-        streamId: e.stream_id,
-        userId: e.user_id,
-        avatarUrl: e.avatar_url,
-        content: e.content || "",
-      });
-      aiStreamTimeoutRef.current = setTimeout(() => {
-        setAiStream(null);
-      }, 15000);
-    });
     const unsubscribeReacted = onMessageReacted(activeId, handleReacted);
     const unsubscribeRecalled = onMessageRecalled(activeId, handleRecalled);
     const unsubscribeEdited = onMessageEdited ? onMessageEdited(activeId, handleEdited) : () => {};
@@ -1431,8 +1405,6 @@ const ConversationScreen = ({ navigation, route }) => {
       unsubscribeRead();
       unsubscribeDeleted();
       unsubscribeTyping();
-      unsubscribeAiStream();
-      if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
       unsubscribeReacted();
       unsubscribeRecalled();
       unsubscribeEdited();
@@ -1456,7 +1428,6 @@ const ConversationScreen = ({ navigation, route }) => {
     onMessageRecalled,
     onMessageEdited,
     onTyping,
-    onAiStream,
   ]);
 
   // Reconnecting the socket (see ChatSocketContext's AppState listener) only
@@ -2855,8 +2826,6 @@ const ConversationScreen = ({ navigation, route }) => {
   }, []);
 
   const handleSendMessage = async () => {
-    if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
-    setAiStream(null);
     if (editingMessage) {
       await handleSubmitEdit();
       return;
@@ -3535,47 +3504,7 @@ const ConversationScreen = ({ navigation, route }) => {
             seenParticipants={seenParticipants}
             otherUser={otherUser}
           />
-          {aiStream?.content ? (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "flex-end",
-                paddingHorizontal: 12,
-                marginBottom: 8,
-                gap: 8,
-              }}
-            >
-              {aiStream.avatarUrl ? (
-                <Image
-                  source={{ uri: aiStream.avatarUrl }}
-                  style={{ width: 28, height: 28, borderRadius: 14 }}
-                />
-              ) : null}
-              <View
-                style={{
-                  maxWidth: "78%",
-                  borderRadius: 16,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  backgroundColor: isDarkMode ? "#1E293B" : "#EFF6FF",
-                  borderWidth: 1,
-                  borderColor: isDarkMode ? "#1E40AF" : "#BFDBFE",
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 15,
-                    lineHeight: 21,
-                    color: isDarkMode ? "#FFFFFF" : "#111827",
-                  }}
-                >
-                  {aiStream.content} ▍
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <TypingIndicator typingUsers={typingUsers} participants={currentConversation?.participants} />
-          )}
+          <TypingIndicator typingUsers={typingUsers} participants={currentConversation?.participants} />
           <View style={{ height: isAndroid ? 82 : 24 }} />
         </KeyboardChatScrollView>
         </KeyboardGestureArea>
