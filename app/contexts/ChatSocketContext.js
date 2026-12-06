@@ -35,6 +35,7 @@ export const ChatSocketProvider = ({ children }) => {
         read: new Set(),
         deleted: new Set(),
         typing: new Set(),
+      aiStream: new Set(),
         reacted: new Set(),
         recalled: new Set(),
         edited: new Set(),
@@ -91,6 +92,9 @@ export const ChatSocketProvider = ({ children }) => {
       .listen(".ai.typing", (e) => {
         console.log("[ChatSocket] ai.typing on chat." + id, e);
         bucket.typing.forEach((cb) => cb({ ...e, isAi: true }));
+      })
+      .listen(".ai.stream", (e) => {
+        bucket.aiStream.forEach((cb) => cb(e));
       });
   }, [userInfo?.id]);
 
@@ -142,6 +146,11 @@ export const ChatSocketProvider = ({ children }) => {
   );
   const onTyping = useCallback(
     (conversationId, callback) => addListener("typing", conversationId, callback),
+    [addListener]
+  );
+
+  const onAiStream = useCallback(
+    (conversationId, callback) => addListener("aiStream", conversationId, callback),
     [addListener]
   );
   const onMessageReacted = useCallback(
@@ -239,6 +248,7 @@ export const ChatSocketProvider = ({ children }) => {
       onMessageRecalled,
       onMessageEdited,
       onTyping,
+      onAiStream,
       sendTyping,
     }),
     [
@@ -250,6 +260,7 @@ export const ChatSocketProvider = ({ children }) => {
       onMessageRecalled,
       onMessageEdited,
       onTyping,
+      onAiStream,
       sendTyping,
     ]
   );
