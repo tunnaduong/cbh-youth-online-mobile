@@ -1393,7 +1393,13 @@ const ConversationScreen = ({ navigation, route }) => {
       );
     };
 
-    const unsubscribeSent = onMessageSent(activeId, refreshAndScroll);
+    const unsubscribeSent = onMessageSent(activeId, (e) => {
+      if (e?.message?.sender?.is_ai) {
+        if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
+        setAiStream(null);
+      }
+      refreshAndScroll(e);
+    });
     const unsubscribeDelivered = onMessageDelivered ? onMessageDelivered(activeId, handleDelivered) : () => {};
     const unsubscribeRead = onMessageRead(activeId, refresh);
     const unsubscribeDeleted = onMessageDeleted(activeId, refresh);
