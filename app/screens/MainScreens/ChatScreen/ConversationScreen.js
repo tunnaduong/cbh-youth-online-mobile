@@ -362,6 +362,8 @@ const ConversationScreen = ({ navigation, route }) => {
   // once instead of the most recent one clobbering everyone else.
   const [typingUsers, setTypingUsers] = useState({});
   const typingTimeoutsRef = useRef({});
+  // Fallback clear for the "Đang tạo..." bubble if the stream's done event is lost.
+  const aiStreamTimeoutRef = useRef(null);
   // A busy conversation can fire onMessageSent/onMessageRead/onMessageDeleted
   // several times within milliseconds of each other (a burst of replies, or
   // a group where everyone's "read" receipt lands at once) - each one used
@@ -1311,15 +1313,27 @@ const ConversationScreen = ({ navigation, route }) => {
     const handleAiStream = (data) => {
       if (!data?.stream_id || !data?.user_id) return;
       const tempId = `ai-stream-${data.stream_id}`;
+      clearTimeout(aiStreamTimeoutRef.current);
+      aiStreamTimeoutRef.current = null;
       if (data.done) {
         setMessages((prev) => prev.filter((m) => String(m.id) !== tempId));
         clearAllTypingUsers();
         return;
       }
+      // Socket dropped mid-answer: never leave the bubble stuck on screen.
+      aiStreamTimeoutRef.current = setTimeout(() => {
+        aiStreamTimeoutRef.current = null;
+        setMessages((prev) => prev.filter((m) => String(m.id) !== tempId));
+      }, 45000);
       setMessages((prev) => {
         const index = prev.findIndex((m) => String(m.id) === tempId);
         const old = index >= 0 ? prev[index] : null;
-        const content = `${old?.content === "Đang tạo..." ? "" : (old?.content || "")}${data.delta || ""}`;
+        const previous = data.reset
+          ? ""
+          : old?.content === "Đang tạo..."
+            ? ""
+            : (old?.content || "");
+        const content = `${previous}${data.delta || ""}`;
         const item = {
           id: tempId,
           type: "message",
