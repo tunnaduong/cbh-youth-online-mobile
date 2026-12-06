@@ -3532,7 +3532,7 @@ const ConversationScreen = ({ navigation, route }) => {
               }}
             >
               {aiStream.avatarUrl ? (
-                <FastImage
+                <Image
                   source={{ uri: aiStream.avatarUrl }}
                   style={{ width: 28, height: 28, borderRadius: 14 }}
                 />
