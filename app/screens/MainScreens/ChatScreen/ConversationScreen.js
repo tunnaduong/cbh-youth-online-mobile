@@ -352,6 +352,7 @@ const ConversationScreen = ({ navigation, route }) => {
     onMessageReacted,
     onMessageRecalled,
     onMessageEdited,
+    onAiStream,
     onTyping,
     sendTyping,
   } = useChatSocket();
@@ -1307,6 +1308,34 @@ const ConversationScreen = ({ navigation, route }) => {
       // Any incoming activity from the other user is a good moment to re-check their online dot.
       refreshOtherUserOnlineStatusRef.current();
     };
+    const handleAiStream = (data) => {
+      if (!data?.stream_id || !data?.user_id) return;
+      const tempId = `ai-stream-${data.stream_id}`;
+      if (data.done) {
+        setMessages((prev) => prev.filter((m) => String(m.id) !== tempId));
+        clearAllTypingUsers();
+        return;
+      }
+      setMessages((prev) => {
+        const index = prev.findIndex((m) => String(m.id) === tempId);
+        const old = index >= 0 ? prev[index] : null;
+        const content = `${old?.content === "Đang tạo..." ? "" : (old?.content || "")}${data.delta || ""}`;
+        const item = {
+          id: tempId,
+          type: "message",
+          content: content || "Đang tạo...",
+          is_streaming: true,
+          is_myself: false,
+          sender: { id: data.user_id, username: "yoyo.ai", profile_name: "Yoyo AI", avatar_url: data.avatar_url, is_ai: true },
+          created_at: new Date().toISOString(),
+        };
+        if (index >= 0) {
+          const next = [...prev]; next[index] = item; return next;
+        }
+        return [...prev, item];
+      });
+    };
+
     const handleTyping = (data) => {
       if (!data?.user_id) return;
 
@@ -1394,6 +1423,7 @@ const ConversationScreen = ({ navigation, route }) => {
     const unsubscribeDelivered = onMessageDelivered ? onMessageDelivered(activeId, handleDelivered) : () => {};
     const unsubscribeRead = onMessageRead(activeId, refresh);
     const unsubscribeDeleted = onMessageDeleted(activeId, refresh);
+    const unsubscribeStream = onAiStream(activeId, handleAiStream);
     const unsubscribeTyping = onTyping(activeId, handleTyping);
     const unsubscribeReacted = onMessageReacted(activeId, handleReacted);
     const unsubscribeRecalled = onMessageRecalled(activeId, handleRecalled);
@@ -1405,6 +1435,7 @@ const ConversationScreen = ({ navigation, route }) => {
       unsubscribeRead();
       unsubscribeDeleted();
       unsubscribeTyping();
+      unsubscribeStream();
       unsubscribeReacted();
       unsubscribeRecalled();
       unsubscribeEdited();
@@ -1427,6 +1458,7 @@ const ConversationScreen = ({ navigation, route }) => {
     onMessageReacted,
     onMessageRecalled,
     onMessageEdited,
+    onAiStream,
     onTyping,
   ]);
 
