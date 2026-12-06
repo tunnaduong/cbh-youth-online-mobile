@@ -2855,6 +2855,8 @@ const ConversationScreen = ({ navigation, route }) => {
   }, []);
 
   const handleSendMessage = async () => {
+    if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
+    setAiStream(null);
     if (editingMessage) {
       await handleSubmitEdit();
       return;
