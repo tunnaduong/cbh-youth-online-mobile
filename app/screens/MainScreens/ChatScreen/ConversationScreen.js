@@ -1324,7 +1324,7 @@ const ConversationScreen = ({ navigation, route }) => {
       aiStreamTimeoutRef.current = setTimeout(() => {
         aiStreamTimeoutRef.current = null;
         setMessages((prev) => prev.filter((m) => String(m.id) !== tempId));
-      }, 150000);
+      }, 200000);
       setMessages((prev) => {
         const index = prev.findIndex((m) => String(m.id) === tempId);
         const old = index >= 0 ? prev[index] : null;
