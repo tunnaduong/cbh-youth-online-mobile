@@ -364,6 +364,11 @@ const ConversationScreen = ({ navigation, route }) => {
   const typingTimeoutsRef = useRef({});
   // Fallback clear for the "Đang tạo..." bubble if the stream's done event is lost.
   const aiStreamTimeoutRef = useRef(null);
+  // Keeps Yoyo AI's reply in view while it streams (see handleAiStream): a
+  // new answer always brings the list down to it; dragging the list stops
+  // the follow until the user is back at the bottom.
+  const followAiStreamRef = useRef(true);
+  const followedAiStreamIdRef = useRef(null);
   // A busy conversation can fire onMessageSent/onMessageRead/onMessageDeleted
   // several times within milliseconds of each other (a burst of replies, or
   // a group where everyone's "read" receipt lands at once) - each one used
@@ -1318,8 +1323,19 @@ const ConversationScreen = ({ navigation, route }) => {
       if (data.done) {
         setMessages((prev) => prev.filter((m) => String(m.id) !== tempId));
         clearAllTypingUsers();
+        // The saved reply replaces the streamed one: keep it in view too.
+        if (followAiStreamRef.current) scrollToLatestAndStick(true, 2000);
+        followedAiStreamIdRef.current = null;
         return;
       }
+      const isNewAnswer = followedAiStreamIdRef.current !== tempId;
+      if (isNewAnswer) {
+        followedAiStreamIdRef.current = tempId;
+        followAiStreamRef.current = true;
+      }
+      // Each chunk grows the bubble; onContentSizeChange scrolls to the end
+      // while the stick window is open.
+      if (followAiStreamRef.current) scrollToLatestAndStick(isNewAnswer, 1500);
       // Socket dropped mid-answer: never leave the bubble stuck on screen.
       aiStreamTimeoutRef.current = setTimeout(() => {
         aiStreamTimeoutRef.current = null;
@@ -1684,6 +1700,8 @@ const ConversationScreen = ({ navigation, route }) => {
       fetchMessages(false);
     }
     const distanceFromBottom = scrollContentHeightRef.current - scrollViewHeightRef.current - offsetY;
+    // Back at the bottom: follow Yoyo's streamed reply again.
+    if (distanceFromBottom <= 80) followAiStreamRef.current = true;
     const shouldShow = distanceFromBottom > 150;
     setShowScrollButton((prev) => (prev === shouldShow ? prev : shouldShow));
 
@@ -3469,6 +3487,7 @@ const ConversationScreen = ({ navigation, route }) => {
           onScroll={handleMessagesScroll}
           onScrollBeginDrag={() => {
             stickToLatestUntilRef.current = 0;
+            followAiStreamRef.current = false;
           }}
           scrollEventThrottle={16}
           // Was Platform.OS === "android" for native-level view recycling
