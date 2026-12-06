@@ -362,6 +362,7 @@ const ConversationScreen = ({ navigation, route }) => {
   // once instead of the most recent one clobbering everyone else.
   const [typingUsers, setTypingUsers] = useState({});
   const [aiStream, setAiStream] = useState(null);
+  const aiStreamTimeoutRef = useRef(null);
   const typingTimeoutsRef = useRef({});
   // A busy conversation can fire onMessageSent/onMessageRead/onMessageDeleted
   // several times within milliseconds of each other (a burst of replies, or
@@ -1399,6 +1400,7 @@ const ConversationScreen = ({ navigation, route }) => {
     const unsubscribeTyping = onTyping(activeId, handleTyping);
     const unsubscribeAiStream = onAiStream(activeId, (e) => {
       if (!e?.stream_id) return;
+      if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
       if (e.done) {
         setAiStream(null);
         return;
@@ -1409,6 +1411,9 @@ const ConversationScreen = ({ navigation, route }) => {
         avatarUrl: e.avatar_url,
         content: e.content || "",
       });
+      aiStreamTimeoutRef.current = setTimeout(() => {
+        setAiStream(null);
+      }, 15000);
     });
     const unsubscribeReacted = onMessageReacted(activeId, handleReacted);
     const unsubscribeRecalled = onMessageRecalled(activeId, handleRecalled);
@@ -1421,6 +1426,7 @@ const ConversationScreen = ({ navigation, route }) => {
       unsubscribeDeleted();
       unsubscribeTyping();
       unsubscribeAiStream();
+      if (aiStreamTimeoutRef.current) clearTimeout(aiStreamTimeoutRef.current);
       unsubscribeReacted();
       unsubscribeRecalled();
       unsubscribeEdited();
