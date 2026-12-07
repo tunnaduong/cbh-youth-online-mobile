@@ -30,8 +30,8 @@ const localeMap = { vi: "vi-VN", en: "en-US", ru: "ru-RU" };
 const formatNumber = (value, lang) =>
   Number(value || 0).toLocaleString(localeMap[lang] || "vi-VN");
 
-const BANK_ACCOUNT = "99421112003";
-const BANK_NAME = "TPBank";
+const BANK_ACCOUNT = "29386521";
+const BANK_NAME = "ACB";
 
 export default function DepositScreen({ navigation }) {
   const { t, i18n } = useTranslation();
