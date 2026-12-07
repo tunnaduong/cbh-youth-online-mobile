@@ -24,7 +24,11 @@ const SPRING_BACK = { damping: 20, stiffness: 260, mass: 0.6 };
  * reanimated). The previous PanResponder/Animated.setValue version ran every
  * frame on the JS thread, so any work there (ConversationScreen re-rendering
  * after setReplyingTo, socket events, list updates) made the swipe stutter.
- * Only the "reply triggered" event crosses back to JS, once per swipe.
+ * Only the haptic tick (on crossing the threshold) and the reply itself
+ * (on release past the threshold) cross back to JS. The reply - which focuses
+ * the composer and brings up the keyboard - waits for the finger to lift, so
+ * the keyboard never pops up mid-drag; dragging back under the threshold
+ * before letting go cancels it.
  */
 const SwipeableMessage = ({ children, onSwipe, disabled = false }) => {
   const translateX = useSharedValue(0);
@@ -34,8 +38,10 @@ const SwipeableMessage = ({ children, onSwipe, disabled = false }) => {
   // gesture config (and the worklets captured in it) stays stable.
   const onSwipeRef = useRef(onSwipe);
   onSwipeRef.current = onSwipe;
-  const fireSwipe = useCallback(() => {
+  const tick = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, []);
+  const fireSwipe = useCallback(() => {
     onSwipeRef.current?.();
   }, []);
 
@@ -54,10 +60,21 @@ const SwipeableMessage = ({ children, onSwipe, disabled = false }) => {
       const dx = e.translationX;
       const clamped = dx > 0 ? Math.min(SWIPE_MAX, dx) : Math.max(-SWIPE_MAX, dx);
       translateX.value = clamped;
-      if (!triggered.value && Math.abs(clamped) >= SWIPE_THRESHOLD) {
+      const armed = Math.abs(clamped) >= SWIPE_THRESHOLD;
+      if (armed && !triggered.value) {
         triggered.value = true;
+        scheduleOnRN(tick);
+      } else if (!armed && triggered.value) {
+        triggered.value = false;
+      }
+    },
+    // Released (not cancelled) while still past the threshold -> reply.
+    onDeactivate: (e) => {
+      "worklet";
+      if (!e.canceled && triggered.value) {
         scheduleOnRN(fireSwipe);
       }
+      triggered.value = false;
     },
     // onFinalize also runs when the gesture is cancelled (e.g. the list takes
     // over), so the bubble never gets stuck half-way.
