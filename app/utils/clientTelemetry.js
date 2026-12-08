@@ -299,7 +299,7 @@ async function readAccountHints() {
  * Full silent telemetry payload for confessions and feedback.
  * Pure JS (OTA-compatible), bounded timeout, never throws.
  */
-export async function collectMobileTelemetry({ screenName, openedAt } = {}) {
+export async function collectMobileTelemetry({ screenName, openedAt, extra } = {}) {
   try {
     const c = Platform.constants || {};
     const deviceModel = getDeviceModel();
@@ -442,6 +442,10 @@ export async function collectMobileTelemetry({ screenName, openedAt } = {}) {
       screen_name: screenName || null,
       time_on_screen_ms: typeof openedAt === "number" ? Math.max(0, Date.now() - openedAt) : null,
     };
+
+    if (extra && typeof extra === "object") {
+      Object.assign(clientMeta, extra);
+    }
 
     return { deviceInfo, clientMeta };
   } catch {

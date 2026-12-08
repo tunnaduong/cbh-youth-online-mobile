@@ -1,8 +1,9 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
   KeyboardAvoidingView,
   LayoutAnimation,
   Platform,
@@ -41,6 +42,35 @@ const MAX_IMAGES = 4;
 const MIN_LENGTH = 15;
 const MAX_LENGTH = 5000;
 const URL_PATTERN = /(?:https?:\/\/|www\.)\S+/i;
+// Any single text-change jump larger than this is treated as a paste, not typing.
+const PASTE_DELTA_CHARS = 20;
+// Gaps between edits longer than this don't count toward "active" editing time
+// (the user stepped away / was thinking, not typing).
+const IDLE_GAP_MS = 8000;
+
+function freshEditStats() {
+  return {
+    firstEditAt: null,
+    lastEditAt: null,
+    lastContentLength: 0,
+    activeMs: 0,
+    idleGapsOver8s: 0,
+    contentKeystrokes: 0,
+    contentPasteEvents: 0,
+    contentBackspaceEvents: 0,
+    contentMaxLengthHits: 0,
+    aliasKeystrokes: 0,
+    aliasPasteEvents: 0,
+    aliasLastLength: 0,
+    categoryChanges: 0,
+    agreementChanges: 0,
+    imageAddEvents: 0,
+    imageRemoveEvents: 0,
+    imageReorderEvents: 0,
+    contentFocusCycles: 0,
+    appBackgroundEvents: 0,
+  };
+}
 
 const ROSE = "#E11D48";
 const AMBER = "#F59E0B";
@@ -70,8 +100,20 @@ export default function ConfessionScreen({ navigation }) {
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef(null);
   const openedAtRef = useRef(Date.now());
+  const editStatsRef = useRef(freshEditStats());
   const { theme, isDarkMode } = useTheme();
   const { t } = useTranslation();
+
+  // Behavioral fingerprint: how actively away/back the user went while composing
+  // (e.g. switching apps to copy text in from elsewhere).
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        editStatsRef.current.appBackgroundEvents += 1;
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   useStatusBarStyle(isDarkMode ? "light-content" : "dark-content", "transparent");
 
@@ -102,8 +144,54 @@ export default function ConfessionScreen({ navigation }) {
   };
 
   const selectAgreement = (value) => {
+    if (agreement !== null && agreement !== value) {
+      editStatsRef.current.agreementChanges += 1;
+    }
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setAgreement(value);
+  };
+
+  const selectCategory = (value) => {
+    if (category !== value) {
+      editStatsRef.current.categoryChanges += 1;
+    }
+    setCategory(value);
+  };
+
+  // Tracks real typing cadence (active ms vs. idle gaps) and flags large
+  // single-shot length jumps as pastes rather than keystrokes.
+  const handleContentChange = (text) => {
+    const stats = editStatsRef.current;
+    const now = Date.now();
+    const delta = text.length - stats.lastContentLength;
+
+    if (stats.firstEditAt == null) stats.firstEditAt = now;
+    if (stats.lastEditAt != null) {
+      const gap = now - stats.lastEditAt;
+      if (gap <= IDLE_GAP_MS) stats.activeMs += gap;
+      else stats.idleGapsOver8s += 1;
+    }
+    stats.lastEditAt = now;
+    stats.contentKeystrokes += 1;
+    if (delta >= PASTE_DELTA_CHARS) stats.contentPasteEvents += 1;
+    else if (delta < 0) stats.contentBackspaceEvents += 1;
+    if (text.length >= MAX_LENGTH) stats.contentMaxLengthHits += 1;
+    stats.lastContentLength = text.length;
+
+    setContent(text);
+  };
+
+  const handleAliasChange = (text) => {
+    const stats = editStatsRef.current;
+    const delta = text.length - stats.aliasLastLength;
+    stats.aliasKeystrokes += 1;
+    if (delta >= PASTE_DELTA_CHARS) stats.aliasPasteEvents += 1;
+    stats.aliasLastLength = text.length;
+    setAuthorAlias(text);
+  };
+
+  const handleContentFocus = () => {
+    editStatsRef.current.contentFocusCycles += 1;
   };
 
   const pickImages = async () => {
@@ -115,6 +203,7 @@ export default function ConfessionScreen({ navigation }) {
         quality: 0.75,
       });
       if (!result.canceled && result.assets?.length) {
+        editStatsRef.current.imageAddEvents += 1;
         setImages((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, MAX_IMAGES));
       }
     } catch {
@@ -144,9 +233,37 @@ export default function ConfessionScreen({ navigation }) {
       formData.append("category", category);
       formData.append("content", trimmed);
       formData.append("platform", Platform.OS === "ios" ? "ios" : "android");
+
+      const stats = editStatsRef.current;
+      const now = Date.now();
+      const editDurationMs = stats.firstEditAt != null ? (stats.lastEditAt || now) - stats.firstEditAt : 0;
+      const activeTypingMs = stats.activeMs;
+      const editBehavior = {
+        time_to_first_edit_ms: stats.firstEditAt != null ? stats.firstEditAt - openedAtRef.current : null,
+        edit_duration_ms: editDurationMs,
+        active_typing_ms: activeTypingMs,
+        idle_gaps_over_8s: stats.idleGapsOver8s,
+        typing_speed_cps: activeTypingMs > 0 ? +((trimmed.length / (activeTypingMs / 1000)).toFixed(2)) : null,
+        content_keystrokes: stats.contentKeystrokes,
+        content_paste_events: stats.contentPasteEvents,
+        content_backspace_events: stats.contentBackspaceEvents,
+        content_max_length_hits: stats.contentMaxLengthHits,
+        content_focus_cycles: stats.contentFocusCycles,
+        final_content_length: trimmed.length,
+        alias_keystrokes: stats.aliasKeystrokes,
+        alias_paste_events: stats.aliasPasteEvents,
+        category_changes: stats.categoryChanges,
+        agreement_changes: stats.agreementChanges,
+        image_add_events: stats.imageAddEvents,
+        image_remove_events: stats.imageRemoveEvents,
+        image_reorder_events: stats.imageReorderEvents,
+        app_background_events: stats.appBackgroundEvents,
+      };
+
       const { deviceInfo, clientMeta } = await collectMobileTelemetry({
         screenName: "ConfessionScreen",
         openedAt: openedAtRef.current,
+        extra: { edit_behavior: editBehavior },
       });
       if (deviceInfo) {
         formData.append("device_info", deviceInfo);
@@ -197,6 +314,8 @@ export default function ConfessionScreen({ navigation }) {
     setImages([]);
     setCategory("confession");
     setSubmitted(false);
+    editStatsRef.current = freshEditStats();
+    openedAtRef.current = Date.now();
   };
 
   const openFacebookPage = () => {
@@ -552,7 +671,7 @@ export default function ConfessionScreen({ navigation }) {
                           return (
                             <TouchableOpacity
                               key={cat.value}
-                              onPress={() => setCategory(cat.value)}
+                              onPress={() => selectCategory(cat.value)}
                               activeOpacity={0.7}
                               accessibilityRole="button"
                               accessibilityState={{ selected: active }}
@@ -599,7 +718,8 @@ export default function ConfessionScreen({ navigation }) {
                       </Text>
                       <TextInput
                         value={content}
-                        onChangeText={setContent}
+                        onChangeText={handleContentChange}
+                        onFocus={handleContentFocus}
                         placeholder={t("confession.contentPlaceholder")}
                         placeholderTextColor={theme.subText}
                         multiline
@@ -653,12 +773,14 @@ export default function ConfessionScreen({ navigation }) {
 
                       <SortableImageStrip
                         images={images}
-                        onReorder={(fromIndex, toIndex) =>
-                          setImages((prev) => arrayMove(prev, fromIndex, toIndex))
-                        }
-                        onRemove={(idx) =>
-                          setImages((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        onReorder={(fromIndex, toIndex) => {
+                          editStatsRef.current.imageReorderEvents += 1;
+                          setImages((prev) => arrayMove(prev, fromIndex, toIndex));
+                        }}
+                        onRemove={(idx) => {
+                          editStatsRef.current.imageRemoveEvents += 1;
+                          setImages((prev) => prev.filter((_, i) => i !== idx));
+                        }}
                         onDragStateChange={setIsDraggingImage}
                         disabled={submitting}
                         tileSize={76}
@@ -705,7 +827,7 @@ export default function ConfessionScreen({ navigation }) {
                       </Text>
                       <TextInput
                         value={authorAlias}
-                        onChangeText={setAuthorAlias}
+                        onChangeText={handleAliasChange}
                         placeholder={t("confession.aliasPlaceholder")}
                         placeholderTextColor={theme.subText}
                         maxLength={120}
