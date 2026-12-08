@@ -52,7 +52,7 @@ export default function IncomingCallModal({
   if (!visible || !call) return null;
 
   const caller = call.caller || {};
-  const callerName = caller.profile_name || caller.name || caller.username || t("chatConversation.call", "Cuộc gọi");
+  const callerName = caller.profile_name || caller.name || caller.username || t("call.voiceCall");
   const avatarUrl =
     caller.avatar_url ||
     (caller.username
@@ -76,7 +76,7 @@ export default function IncomingCallModal({
         {/* Caller Info Header */}
         <View style={styles.topInfo}>
           <Text style={styles.incomingLabel}>
-            {isVideo ? t("call.incomingVideo", "Cuộc gọi video đến...") : t("call.incomingVoice", "Cuộc gọi thoại đến...")}
+            {isVideo ? t("call.incomingVideo") : t("call.incomingVoice")}
           </Text>
           <UserNameRow
             name={callerName}
@@ -125,11 +125,11 @@ export default function IncomingCallModal({
               activeOpacity={0.8}
               onPress={onReject}
               style={[styles.callBtn, styles.rejectBtn]}
-              accessibilityLabel={t("call.reject", "Từ chối")}
+              accessibilityLabel={t("call.reject")}
             >
               <Ionicons name="call" size={32} color="#FFFFFF" style={{ transform: [{ rotate: "135deg" }] }} />
             </TouchableOpacity>
-            <Text style={styles.actionLabel}>{t("call.reject", "Từ chối")}</Text>
+            <Text style={styles.actionLabel}>{t("call.reject")}</Text>
           </View>
 
           <View style={styles.actionCol}>
@@ -137,11 +137,11 @@ export default function IncomingCallModal({
               activeOpacity={0.8}
               onPress={onAnswer}
               style={[styles.callBtn, styles.answerBtn]}
-              accessibilityLabel={t("call.answer", "Trả lời")}
+              accessibilityLabel={t("call.answer")}
             >
               <Ionicons name={isVideo ? "videocam" : "call"} size={32} color="#FFFFFF" />
             </TouchableOpacity>
-            <Text style={styles.actionLabel}>{t("call.answer", "Trả lời")}</Text>
+            <Text style={styles.actionLabel}>{t("call.answer")}</Text>
           </View>
         </View>
       </LinearGradient>

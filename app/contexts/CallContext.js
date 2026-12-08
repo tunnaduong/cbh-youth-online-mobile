@@ -41,6 +41,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import axiosInstance from "../services/api/axiosInstance";
 import { storage } from "../global/storage";
 import i18n from "../i18n";
+import { apiErrorMessage } from "../utils/apiMessage";
 import { rememberVoipToken } from "../utils/pushToken";
 import {
   nativeCallUiAvailable,
@@ -116,6 +117,16 @@ export const CallProvider = ({ children }) => {
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [localFacing, setLocalFacing] = useState("user");
+  // Streams are long-lived objects whose tracks change; the versions make the
+  // call screen re-render (and re-mount its RTCViews) when they do.
+  const [localStreamVersion, setLocalStreamVersion] = useState(0);
+  const [remoteStreamVersion, setRemoteStreamVersion] = useState(0);
+  // Latest WebRTC stats (diagnostics overlay in the call screen reads it).
+  const callStatsRef = useRef(null);
+  // Newest video_state seq applied, so an old "camera off" can't hide live video.
+  const lastVideoStateSeqRef = useRef(0);
+  // video_state announced once per call when the connection comes up.
+  const videoStateAnnouncedRef = useRef(false);
   const isMutedRef = useRef(false);
   const isVideoOffRef = useRef(false);
   const isSpeakerOnRef = useRef(false);
@@ -239,6 +250,9 @@ export const CallProvider = ({ children }) => {
     isSpeakerOnRef.current = false;
     videoPausedByBackgroundRef.current = false;
     transportConnectedRef.current = false;
+    lastVideoStateSeqRef.current = 0;
+    videoStateAnnouncedRef.current = false;
+    callStatsRef.current = null;
     setIsVideoOff(false);
     setRemoteVideoOff(false);
     setLocalStream(null);
@@ -301,7 +315,7 @@ export const CallProvider = ({ children }) => {
           );
           Toast.show({
             type: "info",
-            text1: "Người nhận không trả lời",
+            text1: i18n.t("call.noAnswerToast"),
             visibilityTime: 2500,
           });
           endCall();
@@ -382,8 +396,8 @@ export const CallProvider = ({ children }) => {
         type: "info",
         text1:
           data?.reason === "busy"
-            ? "Người nhận hiện đang bận"
-            : "Cuộc gọi đã bị từ chối",
+            ? i18n.t("call.busyToast")
+            : i18n.t("call.rejectedToast"),
         visibilityTime: 2500,
       });
       cleanupCallState();
@@ -409,6 +423,37 @@ export const CallProvider = ({ children }) => {
     },
     [cleanupCallState]
   );
+
+  // The other side turned a voice call into a video call: switch our screen to
+  // video (our own camera stays off until we turn it on) and use the speaker.
+  const applyRemoteVideoUpgrade = useCallback(() => {
+    if (!VIDEO_CALL_ENABLED || callTypeRef.current === "video") return;
+    const current = activeCallRef.current;
+    if (!current) return;
+    callTypeRef.current = "video";
+    setCallType("video");
+    const updated = { ...current, type: "video" };
+    activeCallRef.current = updated;
+    setActiveCall(updated);
+    isVideoOffRef.current = true;
+    setIsVideoOff(true);
+    if (!isSpeakerOnRef.current) {
+      isSpeakerOnRef.current = true;
+      setIsSpeakerOn(true);
+      bridgeRef.current?.sendMessage("SET_SPEAKER", { enabled: true, on: true });
+    }
+    startCallForegroundService("CBH Youth Online", true);
+    const peer = current.caller?.id && String(current.caller.id) !== String(userInfo?.id)
+      ? current.caller
+      : current.receiver || current.participant;
+    Toast.show({
+      type: "info",
+      text1: i18n.t("call.remoteTurnedOnVideo", {
+        name: peer?.profile_name || peer?.username || "",
+      }),
+      visibilityTime: 2500,
+    });
+  }, [userInfo?.id]);
 
   const handleCallSignaledEvent = useCallback(
     (data) => {
@@ -473,7 +518,16 @@ export const CallProvider = ({ children }) => {
       }
 
       if (type === "video_state") {
+        // Socket and poll both deliver it, and the API re-sends the pinned
+        // latest state: apply only what is newer than what we already applied.
+        const seq = Number(data?.seq || payload?.seq || 0);
+        if (seq && seq <= lastVideoStateSeqRef.current) return;
+        if (seq) lastVideoStateSeqRef.current = seq;
         setRemoteVideoOff(payload?.enabled === false);
+        return;
+      }
+      if (type === "call_type") {
+        if (payload?.type === "video") applyRemoteVideoUpgrade();
         return;
       }
       if (type === "ringing") {
@@ -509,7 +563,7 @@ export const CallProvider = ({ children }) => {
         bridgeRef.current?.sendMessage("PLAY_AUDIO_CHUNK", payload);
       }
     },
-    [userInfo?.id, startOutgoingRingingPhase]
+    [userInfo?.id, startOutgoingRingingPhase, applyRemoteVideoUpgrade]
   );
 
   // Continuous HTTP signal & call state sync while a call is active
@@ -562,6 +616,13 @@ export const CallProvider = ({ children }) => {
 
         if (remoteCall && String(remoteCall.id) === String(cur.id)) {
           if (
+            remoteCall.type === "video" &&
+            callTypeRef.current !== "video" &&
+            callStatusRef.current === "connected"
+          ) {
+            applyRemoteVideoUpgrade();
+          }
+          if (
             remoteCall.status === "accepted" &&
             String(remoteCall.caller?.id) === String(userInfo?.id)
           ) {
@@ -611,6 +672,7 @@ export const CallProvider = ({ children }) => {
     handleCallAnsweredEvent,
     handleCallRejectedEvent,
     handleCallEndedEvent,
+    applyRemoteVideoUpgrade,
   ]);
 
   // Join chat presence channel for call signals & status changes
@@ -702,6 +764,17 @@ export const CallProvider = ({ children }) => {
       setCallStatus("ringing");
       startLocalRinging(effectiveCall);
       scheduleRingingRetries(effectiveCall.id);
+
+      // Fresh TURN logins before answering: the ones fetched at login may have
+      // expired, and the answer's peer connection is created with these.
+      getIceServersApi()
+        .then((res) => {
+          const servers = res?.data?.ice_servers || res?.data;
+          if (Array.isArray(servers) && servers.length) {
+            bridgeRef.current?.sendMessage("SET_ICE_SERVERS", servers);
+          }
+        })
+        .catch(() => {});
 
       // Auto-disconnect callee after 60s if not answered
       clearRingingTimeout();
@@ -797,7 +870,7 @@ export const CallProvider = ({ children }) => {
       if (!CALL_FEATURES_ENABLED) {
         Toast.show({
           type: "info",
-          text1: "Tính năng gọi đang trong giai đoạn thử nghiệm",
+          text1: i18n.t("call.betaToast"),
           visibilityTime: 2500,
         });
         return;
@@ -812,20 +885,14 @@ export const CallProvider = ({ children }) => {
         if (!perms.mic) {
           Toast.show({
             type: "error",
-            text1: "Cần quyền micro để gọi",
-            text2: "Hãy cấp quyền micro cho ứng dụng trong Cài đặt.",
+            text1: i18n.t("call.micNeededTitle"),
+            text2: i18n.t("call.micNeededBody"),
           });
           return;
         }
-        if (type === "video" && !perms.camera) {
-          // No camera permission: place it as a voice call instead of a black video call.
-          type = "audio";
-          Toast.show({
-            type: "info",
-            text1: "Chưa có quyền camera",
-            text2: "Cuộc gọi sẽ chuyển thành cuộc gọi thoại.",
-          });
-        }
+        // No camera permission: still a video call (we receive their video and
+        // can turn ours on later); the engine reports "no_camera", which shows
+        // our avatar to the other side and tells the user.
 
         isSpeakerOnRef.current = type === "video";
         setIsSpeakerOn(type === "video");
@@ -864,7 +931,7 @@ export const CallProvider = ({ children }) => {
             );
             Toast.show({
               type: "info",
-              text1: "Không thể kết nối đến người kia",
+              text1: i18n.t("call.unreachable"),
               visibilityTime: 3000,
             });
             endCall();
@@ -898,11 +965,8 @@ export const CallProvider = ({ children }) => {
         console.error("[CallContext] initiateCall error:", err);
         Toast.show({
           type: "error",
-          text1: "Không thể bắt đầu cuộc gọi",
-          text2:
-            err?.response?.data?.message ||
-            err?.message ||
-            "Vui lòng thử lại sau.",
+          text1: i18n.t("call.startFailed"),
+          text2: apiErrorMessage(err),
         });
         cleanupCallState();
       }
@@ -953,8 +1017,8 @@ export const CallProvider = ({ children }) => {
       if (!perms.mic) {
         Toast.show({
           type: "error",
-          text1: "Cần quyền micro để nghe máy",
-          text2: "Hãy cấp quyền micro cho ứng dụng trong Cài đặt.",
+          text1: i18n.t("call.micNeededAnswerTitle"),
+          text2: i18n.t("call.micNeededBody"),
         });
       }
       // Camera denied on a video call: the engine answers without a camera and
@@ -1261,8 +1325,44 @@ export const CallProvider = ({ children }) => {
     }
   }, []);
 
-  const toggleVideo = useCallback(() => {
+  const toggleVideo = useCallback(async () => {
     videoPausedByBackgroundRef.current = false;
+    const turningOn = isVideoOffRef.current || callTypeRef.current !== "video";
+    if (turningOn) {
+      const perms = await ensureNativeCallPermissions("video");
+      if (!perms.camera) {
+        Toast.show({
+          type: "info",
+          text1: i18n.t("call.cameraFailedTitle"),
+          text2: i18n.t("call.cameraFailedBody"),
+        });
+        return;
+      }
+    }
+    if (callTypeRef.current !== "video") {
+      // Voice -> video: tell the peer (their screen switches to video), then
+      // turn the camera on - the engine adds the track and renegotiates.
+      if (!VIDEO_CALL_ENABLED) return;
+      const current = activeCallRef.current;
+      callTypeRef.current = "video";
+      setCallType("video");
+      if (current) {
+        const updated = { ...current, type: "video" };
+        activeCallRef.current = updated;
+        setActiveCall(updated);
+        if (current.id) {
+          sendCallSignalApi(current.id, "call_type", { type: "video" }).catch(() => {});
+        }
+      }
+      if (!isSpeakerOnRef.current) {
+        isSpeakerOnRef.current = true;
+        setIsSpeakerOn(true);
+        bridgeRef.current?.sendMessage("SET_SPEAKER", { enabled: true, on: true });
+      }
+      startCallForegroundService("CBH Youth Online", true);
+      applyVideoOff(false);
+      return;
+    }
     applyVideoOff(!isVideoOffRef.current);
   }, [applyVideoOff]);
 
@@ -1287,6 +1387,8 @@ export const CallProvider = ({ children }) => {
     bridgeRef.current?.sendMessage("SWITCH_CAMERA");
   }, []);
 
+  const getCallStats = useCallback(() => callStatsRef.current, []);
+
   const toggleMinimize = useCallback(() => {
     setIsMinimized((prev) => !prev);
   }, []);
@@ -1301,6 +1403,7 @@ export const CallProvider = ({ children }) => {
         data.type !== "MEDIA_WARNING" &&
         data.type !== "LOCAL_STREAM" &&
         data.type !== "LOCAL_FACING" &&
+        data.type !== "CALL_STATS" &&
         data.type !== "REMOTE_STREAM_READY"
       ) {
         return;
@@ -1311,10 +1414,15 @@ export const CallProvider = ({ children }) => {
         if (data.code === "no_camera") {
           // Peer would otherwise see black frames: show the avatar instead.
           if (!isVideoOffRef.current) applyVideoOff(true);
-          Toast.show({ type: "info", text1: "Không mở được camera", text2: "Bạn vẫn nghe và xem được người kia." });
+          Toast.show({ type: "info", text1: i18n.t("call.cameraFailedTitle"), text2: i18n.t("call.cameraFailedBody") });
         } else if (data.code === "no_mic") {
-          Toast.show({ type: "error", text1: "Không mở được micro", text2: "Người kia sẽ không nghe thấy bạn." });
+          Toast.show({ type: "error", text1: i18n.t("call.micFailedTitle"), text2: i18n.t("call.micFailedBody") });
         }
+        return;
+      }
+      if (data.type === "CALL_STATS") {
+        callStatsRef.current = data.stats;
+        if (__DEV__) console.log("[CallStats]", JSON.stringify(data.stats));
         return;
       }
       if (data.type === "LOCAL_FACING") {
@@ -1323,10 +1431,12 @@ export const CallProvider = ({ children }) => {
       }
       if (data.type === "LOCAL_STREAM") {
         setLocalStream(data.stream || null);
+        setLocalStreamVersion((v) => v + 1);
         return;
       }
       if (data.type === "REMOTE_STREAM_READY") {
         setRemoteStream(data.stream || null);
+        setRemoteStreamVersion((v) => v + 1);
         return;
       }
       if (data.type === "OFFER_CREATED" || data.type === "ANSWER_CREATED") {
@@ -1357,6 +1467,18 @@ export const CallProvider = ({ children }) => {
           );
           setCallStatus("connected");
           startTimer();
+          // Tell the peer our camera state once the media path is up, so it
+          // never keeps an old "camera off" (it is also re-sent on changes).
+          if (
+            !videoStateAnnouncedRef.current &&
+            callTypeRef.current === "video" &&
+            activeCallRef.current?.id
+          ) {
+            videoStateAnnouncedRef.current = true;
+            sendCallSignalApi(activeCallRef.current.id, "video_state", {
+              enabled: !isVideoOffRef.current,
+            }).catch(() => {});
+          }
         } else if (
           (data.state === "failed" || data.state === "disconnected") &&
           callStatusRef.current === "connected"
@@ -1373,7 +1495,7 @@ export const CallProvider = ({ children }) => {
             reconnectTimerRef.current = null;
             if (callStatusRef.current !== "connected" || transportConnectedRef.current) return;
             if (Date.now() > (reconnectDeadlineRef.current || 0)) {
-              Toast.show({ type: "error", text1: "Mất kết nối", text2: "Cuộc gọi đã kết thúc do mạng không ổn định." });
+              Toast.show({ type: "error", text1: i18n.t("call.connectionLostTitle"), text2: i18n.t("call.connectionLostBody") });
               endCall();
               return;
             }
@@ -1411,6 +1533,9 @@ export const CallProvider = ({ children }) => {
         localFacing,
         toggleVideo,
         switchCamera,
+        localStreamVersion,
+        remoteStreamVersion,
+        getCallStats,
       }}
     >
       {children}
@@ -1445,6 +1570,9 @@ export const CallProvider = ({ children }) => {
         localStream={localStream}
         remoteStream={remoteStream}
         localFacing={localFacing}
+        localStreamVersion={localStreamVersion}
+        remoteStreamVersion={remoteStreamVersion}
+        getCallStats={getCallStats}
         onToggleVideo={toggleVideo}
         onSwitchCamera={switchCamera}
         onToggleMute={toggleMute}

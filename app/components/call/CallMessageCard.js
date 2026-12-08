@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useContext } from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useCall } from "../../contexts/CallContext";
+import { AuthContext } from "../../contexts/AuthContext";
 import { CALL_FEATURES_ENABLED, VIDEO_CALL_ENABLED } from "../../services/call/callConfig";
 
 function formatSeconds(secs) {
@@ -35,6 +36,7 @@ export default function CallMessageCard({
   t,
 }) {
   const { startCall } = useCall();
+  const { userInfo } = useContext(AuthContext);
   const meta = message?.metadata || {};
   const isVideo = meta.call_type === "video";
   const status = meta.status;
@@ -47,24 +49,30 @@ export default function CallMessageCard({
     meta.end_reason === "rejected" ||
     meta.end_reason === "cancelled";
 
-  const isMyself = message?.is_myself === true;
+  // The realtime call message is broadcast once to both sides with
+  // is_myself=false, so the caller is recognised by the sender id too.
+  const isMyself =
+    message?.is_myself === true ||
+    (userInfo?.id != null &&
+      message?.sender?.id != null &&
+      String(message.sender.id) === String(userInfo.id));
   const duration = meta.duration ? formatSeconds(meta.duration) : null;
 
   const titleText = isMissed
     ? isVideo
-      ? t("call.missedVideo", "Cuộc gọi video nhỡ")
-      : t("call.missedAudio", "Cuộc gọi nhỡ")
+      ? t("call.missedVideo")
+      : t("call.missedAudio")
     : isVideo
-    ? t("call.videoCall", "Cuộc gọi video")
-    : t("call.voiceCall", "Cuộc gọi thoại");
+    ? t("call.videoCall")
+    : t("call.voiceCall");
 
   const subtitleText = isMissed
     ? isMyself
-      ? t("call.noAnswer", "Không có câu trả lời")
-      : t("call.missed", "Cuộc gọi nhỡ")
+      ? t("call.noAnswer")
+      : t("call.missed")
     : duration
-    ? `${t("call.ended", "Đã kết thúc")} · ${duration}`
-    : t("call.ended", "Đã kết thúc");
+    ? `${t("call.ended")} · ${duration}`
+    : t("call.ended");
 
   const handleCallback = () => {
     if (!CALL_FEATURES_ENABLED) return;
@@ -172,7 +180,7 @@ export default function CallMessageCard({
                 { color: theme?.primary || "#15803D" },
               ]}
             >
-              {t("call.callBack", "Gọi lại")}
+              {t("call.callBack")}
             </Text>
           </TouchableOpacity>
         )}

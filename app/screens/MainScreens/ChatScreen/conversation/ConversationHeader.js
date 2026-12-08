@@ -52,7 +52,7 @@ const ConversationHeader = ({
       onCall();
     } else {
       Alert.alert(
-        t("chatConversation.call", "Cuộc gọi"),
+        t("call.voiceCall"),
         t("chatConversation.callNotice", "Tính năng gọi điện đang được cập nhật.")
       );
     }
@@ -182,7 +182,7 @@ const ConversationHeader = ({
           forceNoGlass
           backgroundColor={isDarkMode ? "rgba(34, 197, 94, 0.16)" : "rgba(34, 197, 94, 0.12)"}
           onPress={handleCallPress}
-          accessibilityLabel={t("chatConversation.call", "Cuộc gọi")}
+          accessibilityLabel={t("call.voiceCall")}
         >
           <Ionicons name="call" size={19} color={isDarkMode ? "#4ADE80" : "#15803D"} />
         </LiquidButton>
@@ -193,7 +193,7 @@ const ConversationHeader = ({
             forceNoGlass
             backgroundColor="transparent"
             onPress={onVideoCall}
-            accessibilityLabel={t("call.videoCall", "Cuộc gọi video")}
+            accessibilityLabel={t("call.videoCall")}
           >
             <Ionicons
               name="videocam-outline"

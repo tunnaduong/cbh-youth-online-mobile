@@ -4,6 +4,7 @@ import {
   RTCIceCandidate,
   RTCSessionDescription,
   RTCRtpSender,
+  RTCRtpReceiver,
   MediaStream,
   mediaDevices,
 } from "react-native-webrtc";
@@ -57,6 +58,10 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
     processedOffer: null,
     processedAnswer: null,
     queue: Promise.resolve(),
+    remoteVersion: 0,
+    localVersion: 0,
+    needsNegotiation: false,
+    statsTimer: null,
   }).current;
 
   const emit = (data) => {
@@ -148,36 +153,54 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
     }
     s.facing = "user";
     emit({ type: "LOCAL_FACING", facing: s.facing });
-    emit({ type: "LOCAL_STREAM", stream: s.local });
+    emitLocal();
     reportMediaGaps(callType);
     return s.local;
   };
 
-  const attach = (pc, stream, callType) => {
-    if (stream && stream.getTracks().length) {
-      const existing = pc.getSenders().map((x) => x.track);
+  // Every kind the call needs gets an m-line even when we cannot send it (camera
+  // denied / busy): without a video m-line in the offer, the caller could never
+  // RECEIVE the other side's video either.
+  // The answering side passes addReceivers=false: the offer creates its m-lines,
+  // and extra receive-only transceivers would dangle as unused m-lines later.
+  const attach = (pc, stream, callType, addReceivers = true) => {
+    const existing = pc.getSenders().map((x) => x.track);
+    if (stream) {
       stream.getTracks().forEach((t) => {
         if (!existing.includes(t)) pc.addTrack(t, stream);
       });
-    } else {
-      try {
-        pc.addTransceiver("audio", { direction: "recvonly" });
-        if (callType === "video") {
-          pc.addTransceiver("video", { direction: "recvonly" });
-        }
-      } catch {}
     }
+    if (!addReceivers) return;
+    const kinds = callType === "video" ? ["audio", "video"] : ["audio"];
+    kinds.forEach((kind) => {
+      const has = pc
+        .getTransceivers()
+        .some((t) => (t.sender?.track?.kind || t.receiver?.track?.kind) === kind);
+      if (!has) {
+        try {
+          pc.addTransceiver(kind, { direction: "recvonly" });
+        } catch {}
+      }
+    });
   };
 
-  // AV1 / VP9 decode in software on many phones and stutter: offer VP8 / H.264 only.
+  // AV1 / VP9 decode in software on many phones and stutter: prefer VP8 / H.264.
+  // Only the offerer sets preferences, and only to codecs this device can both
+  // send and receive (a list the other side cannot match would make the answer
+  // reject the video m-line - an "audio only" video call).
   const preferCodecs = (pc) => {
     try {
-      const caps = RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("video");
-      if (!caps?.codecs) return;
-      const codecs = caps.codecs.filter(
-        (c) => !["video/av1", "video/vp9"].includes(String(c.mimeType).toLowerCase())
+      const send = RTCRtpSender.getCapabilities?.("video")?.codecs || [];
+      const recv = RTCRtpReceiver?.getCapabilities?.("video")?.codecs || [];
+      if (!send.length || !recv.length) return;
+      const key = (c) => `${String(c.mimeType).toLowerCase()}|${c.clockRate}|${c.sdpFmtpLine || ""}`;
+      const sendKeys = new Set(send.map(key));
+      const codecs = recv.filter(
+        (c) =>
+          sendKeys.has(key(c)) &&
+          !["video/av1", "video/vp9"].includes(String(c.mimeType).toLowerCase())
       );
-      if (!codecs.length) return;
+      if (!codecs.some((c) => String(c.mimeType).toLowerCase() === "video/vp8")) return;
       pc.getTransceivers().forEach((t) => {
         const kind = t.sender?.track?.kind || t.receiver?.track?.kind;
         if (kind === "video" && typeof t.setCodecPreferences === "function") {
@@ -187,6 +210,149 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
     } catch {
       // best effort: default negotiation still works
     }
+  };
+
+  const emitLocal = () => {
+    s.localVersion += 1;
+    emit({ type: "LOCAL_STREAM", stream: s.local, version: s.localVersion });
+  };
+
+  const emitRemote = () => {
+    s.remoteVersion += 1;
+    emit({ type: "REMOTE_STREAM_READY", stream: s.remote, version: s.remoteVersion });
+  };
+
+  // ---- Diagnostics: where does video stop? (logged + shown in the call screen) ----
+  const mLines = (sdp) => {
+    if (!sdp) return [];
+    return sdp
+      .split("m=")
+      .slice(1)
+      .map((block) => {
+        const [kind, port] = block.split(" ");
+        const dir =
+          (block.match(/a=(sendrecv|sendonly|recvonly|inactive)/) || [])[1] || "sendrecv";
+        return `${kind}:${port === "0" ? "rejected" : dir}`;
+      });
+  };
+
+  const collectStats = async () => {
+    const pc = s.pc;
+    if (!pc) return;
+    try {
+      const report = await pc.getStats();
+      const all = [];
+      report.forEach((r) => all.push(r));
+      const byId = {};
+      all.forEach((r) => (byId[r.id] = r));
+      const codecOf = (r) => (r?.codecId && byId[r.codecId]?.mimeType) || null;
+      const out = all.find((r) => r.type === "outbound-rtp" && (r.kind || r.mediaType) === "video");
+      const inn = all.find((r) => r.type === "inbound-rtp" && (r.kind || r.mediaType) === "video");
+      const pair = all.find(
+        (r) => r.type === "candidate-pair" && (r.selected || (r.nominated && r.state === "succeeded"))
+      );
+      const stats = {
+        at: Date.now(),
+        connection: pc.connectionState,
+        ice: pc.iceConnectionState,
+        signaling: pc.signalingState,
+        local: mLines(pc.localDescription?.sdp),
+        remote: mLines(pc.remoteDescription?.sdp),
+        localVideoTracks: s.local?.getVideoTracks().map((t) => `${t.readyState}/${t.enabled ? "on" : "off"}`) || [],
+        remoteVideoTracks: s.remote?.getVideoTracks().map((t) => `${t.readyState}/${t.muted ? "muted" : "live"}`) || [],
+        videoOut: out
+          ? { codec: codecOf(out), frames: out.framesEncoded ?? out.framesSent ?? 0, bytes: out.bytesSent ?? 0, limit: out.qualityLimitationReason || null }
+          : null,
+        videoIn: inn
+          ? { codec: codecOf(inn), frames: inn.framesDecoded ?? 0, received: inn.framesReceived ?? 0, bytes: inn.bytesReceived ?? 0 }
+          : null,
+        route: pair
+          ? `${byId[pair.localCandidateId]?.candidateType || "?"} -> ${byId[pair.remoteCandidateId]?.candidateType || "?"}`
+          : null,
+      };
+      emit({ type: "CALL_STATS", stats });
+    } catch {}
+  };
+
+  const startStats = () => {
+    if (s.statsTimer) return;
+    s.statsTimer = setInterval(collectStats, 2000);
+  };
+
+  const stopStats = () => {
+    if (s.statsTimer) clearInterval(s.statsTimer);
+    s.statsTimer = null;
+  };
+
+  // Offer from whichever side changed its media (voice -> video, camera turned
+  // on after a failure). If an exchange is in flight, try again after it.
+  const negotiate = async () => {
+    const pc = s.pc;
+    if (!pc) return;
+    if (pc.signalingState !== "stable") {
+      s.needsNegotiation = true;
+      return;
+    }
+    s.needsNegotiation = false;
+    preferCodecs(pc);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    emit({
+      type: "OFFER_CREATED",
+      sdp: serializeSdp(pc.localDescription),
+      callId: s.callId,
+    });
+  };
+
+  // Turn the camera on when there is no live camera track yet: a voice call
+  // upgraded to video, or a video call whose camera failed at first.
+  const enableCamera = async () => {
+    const pc = s.pc;
+    let track = s.local?.getVideoTracks().find((t) => t.readyState === "live");
+    if (track) {
+      track.enabled = true;
+      return;
+    }
+    let camStream;
+    try {
+      camStream = await mediaDevices.getUserMedia({ audio: false, video: VIDEO_CONSTRAINTS });
+    } catch {
+      try {
+        camStream = await mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: "user", width: 640, height: 480 },
+        });
+      } catch (e) {
+        emit({ type: "MEDIA_WARNING", code: "no_camera", message: e?.message });
+        return;
+      }
+    }
+    track = camStream.getVideoTracks()[0];
+    if (!track) return;
+    if (!s.local) s.local = camStream;
+    else if (s.local !== camStream) s.local.addTrack(track);
+    s.facing = "user";
+    emit({ type: "LOCAL_FACING", facing: s.facing });
+    emitLocal();
+    if (!pc) return;
+    // Re-use a receive-only video m-line when there is one (no new m-line).
+    const free = pc
+      .getTransceivers()
+      .find(
+        (t) =>
+          !t.stopped &&
+          !t.sender?.track &&
+          (t.receiver?.track?.kind === "video" || t.mid === "video")
+      );
+    if (free) {
+      await free.sender.replaceTrack(track);
+      try {
+        free.direction = "sendrecv";
+      } catch {}
+    } else {
+      pc.addTrack(track, s.local);
+    }
+    await negotiate();
   };
 
   const drain = async () => {
@@ -222,19 +388,41 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
     });
     pc.addEventListener("track", (e) => {
       toneRef.current?.sendMessage("STOP_RINGING");
-      if (e.track && !s.remote.getTracks().includes(e.track)) {
+      // The sender's own stream carries every track it sends; keep one stream
+      // and bump a version so the RTCView re-mounts when video arrives later.
+      const stream = e.streams && e.streams[0];
+      if (stream) {
+        if (s.remote && s.remote !== stream) {
+          s.remote.getTracks().forEach((t) => {
+            if (!stream.getTracks().includes(t)) {
+              try {
+                stream.addTrack(t);
+              } catch {}
+            }
+          });
+        }
+        s.remote = stream;
+      } else if (e.track && !s.remote.getTracks().includes(e.track)) {
         s.remote.addTrack(e.track);
       }
-      // New object each time so React re-renders when the video track arrives
-      // after the audio track.
-      emit({
-        type: "REMOTE_STREAM_READY",
-        stream: new MediaStream(s.remote.getTracks()),
-      });
+      if (e.track?.addEventListener) {
+        // Frames start (or resume) after a renegotiation / network gap.
+        e.track.addEventListener("unmute", emitRemote);
+      }
+      emitRemote();
     });
     pc.addEventListener("connectionstatechange", () => {
       emit({ type: "CONNECTION_STATE_CHANGE", state: pc.connectionState });
-      if (pc.connectionState === "connected") tuneSenders(pc);
+      if (pc.connectionState === "connected") {
+        tuneSenders(pc);
+        startStats();
+        collectStats();
+      }
+    });
+    pc.addEventListener("signalingstatechange", () => {
+      if (pc.signalingState === "stable" && s.needsNegotiation) {
+        s.queue = s.queue.then(() => negotiate().catch(() => {}));
+      }
     });
     s.pc = pc;
     return pc;
@@ -277,13 +465,12 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
         startAudioSession(callType);
         const stream = await acquireMedia(callType);
         const pc = s.pc || createPc(callId);
-        attach(pc, stream, callType);
+        attach(pc, stream, callType, false);
         const offer = remoteOffer || s.pendingSdp;
         if (offer && offer.type === "offer") {
           s.pendingSdp = null;
           s.processedOffer = offer.sdp || "processed";
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
-          preferCodecs(pc);
           await drain();
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -302,6 +489,17 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
           if (!s.pc) {
             s.pendingSdp = sdp;
             return;
+          }
+          if (s.pc.signalingState === "have-local-offer") {
+            // Both sides offered at once: the caller wins, the callee rolls back
+            // its own offer and re-offers after answering.
+            if (s.isCaller) return;
+            try {
+              await s.pc.setLocalDescription(new RTCSessionDescription({ type: "rollback", sdp: "" }));
+              s.needsNegotiation = true;
+            } catch {
+              return;
+            }
           }
           s.processedOffer = sdp.sdp || "processed";
           await s.pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -337,7 +535,12 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
       } else if (action === "SET_MUTED") {
         s.local?.getAudioTracks().forEach((t) => (t.enabled = !payload.muted));
       } else if (action === "SET_VIDEO_ENABLED") {
-        s.local?.getVideoTracks().forEach((t) => (t.enabled = !!payload.enabled));
+        const live = s.local?.getVideoTracks().filter((t) => t.readyState === "live") || [];
+        if (payload.enabled && !live.length) {
+          await enableCamera();
+        } else {
+          live.forEach((t) => (t.enabled = !!payload.enabled));
+        }
       } else if (action === "SWITCH_CAMERA") {
         const track = s.local?.getVideoTracks()[0];
         if (track && track._switchCamera) {
@@ -362,6 +565,8 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
       } else if (action === "SET_SPEAKER") {
         InCallManager.setForceSpeakerphoneOn(!!(payload.enabled ?? payload.on));
       } else if (action === "END_CALL") {
+        stopStats();
+        s.needsNegotiation = false;
         s.queued = [];
         s.pendingSdp = null;
         s.callId = null;
@@ -386,8 +591,8 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
         try {
           InCallManager.stop();
         } catch {}
-        emit({ type: "LOCAL_STREAM", stream: null });
-        emit({ type: "REMOTE_STREAM_READY", stream: null });
+        emit({ type: "LOCAL_STREAM", stream: null, version: ++s.localVersion });
+        emit({ type: "REMOTE_STREAM_READY", stream: null, version: ++s.remoteVersion });
       }
     } catch (err) {
       emit({ type: "ERROR", message: err?.message });
