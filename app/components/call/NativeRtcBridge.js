@@ -408,6 +408,8 @@ export const NativeRtcBridge = forwardRef(({ onMessage }, ref) => {
       if (e.track?.addEventListener) {
         // Frames start (or resume) after a renegotiation / network gap.
         e.track.addEventListener("unmute", emitRemote);
+        e.track.addEventListener("mute", emitRemote);
+        e.track.addEventListener("ended", emitRemote);
       }
       emitRemote();
     });

@@ -303,7 +303,12 @@
     "minimize": "Свернуть",
     "expand": "Развернуть звонок",
     "remoteCameraOff": "Камера {{name}} выключена",
-    "remoteTurnedOnVideo": "{{name}} включил(а) видео"
+    "remoteTurnedOnVideo": "{{name}} включил(а) видео",
+    "reconnecting": "Переподключение...",
+    "waitingForVideo": "Ожидание видео...",
+    "turnOnCameraPrompt": "Включить и вашу камеру?",
+    "turnOnCamera": "Включить камеру",
+    "notNow": "Не сейчас"
   },
   "search": {
     "all": "Все",

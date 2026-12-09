@@ -129,6 +129,7 @@ export const CallProvider = ({ children }) => {
   const videoStateAnnouncedRef = useRef(false);
   const isMutedRef = useRef(false);
   const isVideoOffRef = useRef(false);
+  const toggleVideoRef = useRef(null);
   const isSpeakerOnRef = useRef(false);
   // Camera paused by us because the app went to the background
   const videoPausedByBackgroundRef = useRef(false);
@@ -446,13 +447,17 @@ export const CallProvider = ({ children }) => {
     const peer = current.caller?.id && String(current.caller.id) !== String(userInfo?.id)
       ? current.caller
       : current.receiver || current.participant;
-    Toast.show({
-      type: "info",
-      text1: i18n.t("call.remoteTurnedOnVideo", {
-        name: peer?.profile_name || peer?.username || "",
-      }),
-      visibilityTime: 2500,
-    });
+    // Their video starts flowing right away (receive-only m-line); ask whether
+    // to send ours too, instead of leaving the call one-way without a hint.
+    const name = peer?.profile_name || peer?.username || "";
+    Alert.alert(
+      i18n.t("call.remoteTurnedOnVideo", { name }),
+      i18n.t("call.turnOnCameraPrompt"),
+      [
+        { text: i18n.t("call.notNow"), style: "cancel" },
+        { text: i18n.t("call.turnOnCamera"), onPress: () => toggleVideoRef.current?.() },
+      ]
+    );
   }, [userInfo?.id]);
 
   const handleCallSignaledEvent = useCallback(
@@ -1365,6 +1370,7 @@ export const CallProvider = ({ children }) => {
     }
     applyVideoOff(!isVideoOffRef.current);
   }, [applyVideoOff]);
+  toggleVideoRef.current = toggleVideo;
 
   // Camera capture stops in the background: tell the peer, and resume on return.
   useEffect(() => {

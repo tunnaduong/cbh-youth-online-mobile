@@ -293,7 +293,12 @@
     "minimize": "Minimise",
     "expand": "Expand call",
     "remoteCameraOff": "{{name}}'s camera is off",
-    "remoteTurnedOnVideo": "{{name}} turned on video"
+    "remoteTurnedOnVideo": "{{name}} turned on video",
+    "reconnecting": "Reconnecting...",
+    "waitingForVideo": "Waiting for video...",
+    "turnOnCameraPrompt": "Turn on your camera too?",
+    "turnOnCamera": "Turn on camera",
+    "notNow": "Not now"
   },
   "search": {
     "all": "All",

@@ -283,7 +283,12 @@
     "minimize": "Thu nhỏ",
     "expand": "Mở rộng cuộc gọi",
     "remoteCameraOff": "Camera của {{name}} đang tắt",
-    "remoteTurnedOnVideo": "{{name}} đã bật video"
+    "remoteTurnedOnVideo": "{{name}} đã bật video",
+    "reconnecting": "Đang kết nối lại...",
+    "waitingForVideo": "Đang chờ video...",
+    "turnOnCameraPrompt": "Bạn có muốn bật camera của mình không?",
+    "turnOnCamera": "Bật camera",
+    "notNow": "Để sau"
   },
   "search": {
     "all": "Tất cả",
