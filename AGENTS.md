@@ -139,7 +139,7 @@ Trước khi publish OTA hoặc tạo native build mới, tự trả lời:
 
 | Trường | Giá trị | Ý nghĩa |
 |---|---|---|
-| `runtimeVersion` | `7.5.0` | Native build hiện tại |
+| `runtimeVersion` | `10.0.1` | Native build hiện tại |
 | `minNativeBuild` | `1193` | Build tối thiểu để nhận OTA |
 | `ios.buildNumber` | `1103` | Build number iOS (CI ghi đè) |
 | `android.versionCode` | `1103` | Version code Android (CI ghi đè) |

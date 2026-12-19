@@ -2,7 +2,7 @@
   "expo": {
     "name": "CBH Online",
     "slug": "cbh-youth-online-mobile",
-    "version": "6.8.2",
+    "version": "6.8.3",
     "projectId": "172eec8c-8c58-453c-a375-258412496e09",
     "orientation": "default",
     "icon": "./app/assets/icon.png",
@@ -45,7 +45,14 @@
         ],
         "UIApplicationSceneManifest": {
           "UIApplicationSupportsMultipleScenes": false,
-          "UISceneConfigurations": {}
+          "UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": [
+              {
+                "UISceneConfigurationName": "Default Configuration",
+                "UISceneDelegateClassName": "$(PRODUCT_MODULE_NAME).SceneDelegate"
+              }
+            ]
+          }
         },
         "UIBackgroundModes": ["voip", "audio"],
         "NSMicrophoneUsageDescription": "Cho phép CBH Youth Online truy cập microphone của bạn để thực hiện cuộc gọi thoại và video"
@@ -153,7 +160,7 @@
       },
       "minNativeBuild": 1193
     },
-    "runtimeVersion": "10.0.0",
+    "runtimeVersion": "10.0.1",
     "updates": {
       "enabled": true,
       "url": "https://api.chuyenbienhoa.com/v1.0/ota/manifest",

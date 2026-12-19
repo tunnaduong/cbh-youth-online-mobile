@@ -5,10 +5,13 @@ const fs = require("fs");
 const path = require("path");
 const {
   AndroidConfig,
+  IOSConfig,
   withAndroidManifest,
   withAppDelegate,
   withDangerousMod,
   withGradleProperties,
+  withInfoPlist,
+  withXcodeProject,
 } = require("expo/config-plugins");
 
 const POD_TARGET_MARKER = "# [withNativeTweaks] clamp pod deployment targets";
@@ -329,13 +332,219 @@ const withImageModuleClasses = (config) =>
     return cfg;
   });
 
+const SCENE_LIFECYCLE_MARKER = "// [withNativeTweaks] UIScene lifecycle";
+
+// iOS 27 (Xcode 27 SDK) terminates apps at launch with EXC_BREAKPOINT/SIGTRAP in
+// ___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption_block_invoke if
+// they declare an empty UISceneConfigurations or omit a SceneDelegate.
+// Expo SDK 55's prebuild template still creates UIWindow in AppDelegate, so this
+// plugin configures UIApplicationSceneManifest, generates SceneDelegate.swift,
+// registers it in the Xcode project, and defers startReactNative to scene connect.
+const SCENE_DELEGATE_SWIFT = `${SCENE_LIFECYCLE_MARKER}
+import UIKit
+import React
+
+@objc(SceneDelegate)
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    guard let windowScene = scene as? UIWindowScene else { return }
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+
+    let window = UIWindow(windowScene: windowScene)
+    self.window = window
+    appDelegate.window = window
+
+    var launchOptions = appDelegate.pendingLaunchOptions ?? [:]
+    appDelegate.pendingLaunchOptions = nil
+
+    if let urlContext = connectionOptions.urlContexts.first {
+      launchOptions[.url] = urlContext.url
+    }
+    if let userActivity = connectionOptions.userActivities.first {
+      launchOptions[.userActivityDictionary] = [
+        "UIApplicationLaunchOptionsUserActivityKey": userActivity,
+        "UIApplicationLaunchOptionsUserActivityTypeKey": userActivity.activityType,
+      ]
+    }
+    if let notificationResponse = connectionOptions.notificationResponse {
+      launchOptions[.remoteNotification] = notificationResponse.notification.request.content.userInfo
+    }
+
+    appDelegate.reactNativeFactory?.startReactNative(
+      withModuleName: "main",
+      in: window,
+      launchOptions: launchOptions.isEmpty ? nil : launchOptions
+    )
+
+    if !connectionOptions.urlContexts.isEmpty {
+      self.scene(scene, openURLContexts: connectionOptions.urlContexts)
+    }
+    for userActivity in connectionOptions.userActivities {
+      self.scene(scene, continue: userActivity)
+    }
+  }
+
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    for context in URLContexts {
+      var options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+      if let sourceApp = context.options.sourceApplication {
+        options[.sourceApplication] = sourceApp
+      }
+      if let annotation = context.options.annotation {
+        options[.annotation] = annotation
+      }
+      options[.openInPlace] = context.options.openInPlace
+      _ = appDelegate.application(UIApplication.shared, open: context.url, options: options)
+    }
+  }
+
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    _ = appDelegate.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+  }
+
+  func sceneDidBecomeActive(_ scene: UIScene) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    appDelegate.applicationDidBecomeActive(UIApplication.shared)
+  }
+
+  func sceneWillResignActive(_ scene: UIScene) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    appDelegate.applicationWillResignActive(UIApplication.shared)
+  }
+
+  func sceneWillEnterForeground(_ scene: UIScene) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    appDelegate.applicationWillEnterForeground(UIApplication.shared)
+  }
+
+  func sceneDidEnterBackground(_ scene: UIScene) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    appDelegate.applicationDidEnterBackground(UIApplication.shared)
+  }
+}
+`;
+
+const SCENE_APP_DELEGATE_METHODS = `
+  ${SCENE_LIFECYCLE_MARKER}
+  public func application(
+    _ application: UIApplication,
+    configurationForConnecting connectingSceneSession: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    let config = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+    config.delegateClass = SceneDelegate.self
+    return config
+  }
+`;
+
+const withSceneManifest = (config) =>
+  withInfoPlist(config, (cfg) => {
+    cfg.modResults.UIApplicationSceneManifest = {
+      UIApplicationSupportsMultipleScenes: false,
+      UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [
+          {
+            UISceneConfigurationName: "Default Configuration",
+            UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate",
+          },
+        ],
+      },
+    };
+    return cfg;
+  });
+
+const withSceneAppDelegate = (config) =>
+  withAppDelegate(config, (cfg) => {
+    const delegate = cfg.modResults;
+    if (delegate.language !== "swift" || delegate.contents.includes(SCENE_LIFECYCLE_MARKER)) {
+      return cfg;
+    }
+
+    let next = delegate.contents;
+
+    // Add pendingLaunchOptions property right after `var window: UIWindow?`.
+    const afterWindow = next.replace(
+      /(var window: UIWindow\?\r?\n)/,
+      `$1  var pendingLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?\n`
+    );
+    if (afterWindow === next) {
+      console.warn("[withNativeTweaks] var window: UIWindow? not found in AppDelegate.swift; scene lifecycle not added");
+      return cfg;
+    }
+    next = afterWindow;
+
+    // Defer UIWindow creation & startReactNative to SceneDelegate.
+    const deferred = next.replace(
+      /window = UIWindow\(frame: UIScreen\.main\.bounds\)\r?\n\s*factory\.startReactNative\([\s\S]*?launchOptions: launchOptions\)/,
+      `pendingLaunchOptions = launchOptions`
+    );
+    if (deferred === next) {
+      console.warn("[withNativeTweaks] startReactNative block not found in AppDelegate.swift; scene lifecycle not added");
+      return cfg;
+    }
+    next = deferred;
+
+    // Add configurationForConnecting right before the Linking API comment or end of AppDelegate.
+    const withConfig = next.replace(
+      /(\r?\n  \/\/ Linking API\r?\n)/,
+      `\n${SCENE_APP_DELEGATE_METHODS}$1`
+    );
+    if (withConfig === next) {
+      console.warn("[withNativeTweaks] Linking API marker not found in AppDelegate.swift; configurationForConnecting not added");
+      return cfg;
+    }
+    delegate.contents = withConfig;
+    return cfg;
+  });
+
+const withSceneDelegateFile = (config) =>
+  withDangerousMod(config, [
+    "ios",
+    (cfg) => {
+      const projectName = cfg.modRequest.projectName || "CBHOnline";
+      const filePath = path.join(cfg.modRequest.platformProjectRoot, projectName, "SceneDelegate.swift");
+      fs.writeFileSync(filePath, SCENE_DELEGATE_SWIFT, "utf8");
+      return cfg;
+    },
+  ]);
+
+const withSceneDelegateXcodeRef = (config) =>
+  withXcodeProject(config, (cfg) => {
+    const projectName = cfg.modRequest.projectName || "CBHOnline";
+    const filepath = `${projectName}/SceneDelegate.swift`;
+    const project = cfg.modResults;
+    if (!project.hasFile(filepath)) {
+      IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+        filepath,
+        groupName: projectName,
+        project,
+      });
+    }
+    return cfg;
+  });
+
+const withSceneLifecycle = (config) =>
+  withSceneDelegateXcodeRef(
+    withSceneDelegateFile(withSceneAppDelegate(withSceneManifest(config)))
+  );
+
 module.exports = (config) =>
   withAndroidProguardRules(
     withAndroidR8FullMode(
       withDirectUpdatesMetadata(
-        withImageModuleClasses(
-          withIncomingCallLockscreenFlags(
-            withStableDebugKeystore(withResizeableActivity(withPodfileTweaks(config)))
+        withSceneLifecycle(
+          withImageModuleClasses(
+            withIncomingCallLockscreenFlags(
+              withStableDebugKeystore(withResizeableActivity(withPodfileTweaks(config)))
+            )
           )
         )
       )
