@@ -2,7 +2,7 @@
   "expo": {
     "name": "CBH Online",
     "slug": "cbh-youth-online-mobile",
-    "version": "6.8.2",
+    "version": "6.8.3",
     "projectId": "172eec8c-8c58-453c-a375-258412496e09",
     "orientation": "default",
     "icon": "./app/assets/icon.png",
@@ -24,7 +24,7 @@
         "tinted": "./app/assets/cbh-youth-cleardark.png"
       },
       "bundleIdentifier": "com.fatties.youth",
-      "buildNumber": "1354",
+      "buildNumber": "1375",
       "appleTeamId": "62H5L8QDTS",
       "infoPlist": {
         "NSCameraUsageDescription": "Cho phép CBH Youth Online truy cập camera của bạn để chụp ảnh và thực hiện cuộc gọi video",
@@ -151,7 +151,7 @@
       },
       "package": "com.fatties.youth",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 1354,
+      "versionCode": 1375,
       "softwareKeyboardLayoutMode": "pan"
     },
     "web": {
@@ -163,7 +163,7 @@
       },
       "minNativeBuild": 1193
     },
-    "runtimeVersion": "10.0.0",
+    "runtimeVersion": "10.0.1",
     "updates": {
       "enabled": true,
       "url": "https://api.chuyenbienhoa.com/v1.0/ota/manifest",
