@@ -742,6 +742,7 @@
     "anonymous": "Ẩn danh",
     "reply": "Trả lời",
     "pendingModerationTitle": "Bình luận đang chờ kiểm duyệt",
+    "pendingModerationLabel": "(đang chờ kiểm duyệt)",
     "pendingModerationBody": "Bình luận của bạn sẽ hiển thị với mọi người sau khi được duyệt.",
     "commentError": "Không thể gửi bình luận. Vui lòng thử lại.",
     "translateByAi": "Dịch bằng Yoyo AI",

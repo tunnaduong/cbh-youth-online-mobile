@@ -762,6 +762,7 @@
     "anonymous": "Анонимный",
     "reply": "Ответить",
     "pendingModerationTitle": "Комментарий ожидает проверки",
+    "pendingModerationLabel": "(ожидает проверки)",
     "pendingModerationBody": "Ваш комментарий станет виден всем после одобрения.",
     "commentError": "Не удалось отправить комментарий. Попробуйте ещё раз.",
     "translateByAi": "Перевести с Yoyo AI",

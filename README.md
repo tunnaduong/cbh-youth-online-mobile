@@ -9,7 +9,7 @@ CBH Youth Online (CYO) là ứng dụng di động dành cho học sinh THPT Chu
 
 ## Tính năng nổi bật
 - **Onboarding & xác thực**: Màn hình chào mừng, chọn ngôn ngữ (vi/en/ru), thiết lập lần đầu, đăng nhập/đăng ký truyền thống, quên mật khẩu, xác minh email, đăng nhập OAuth (Google/Facebook), Apple và chuyển đổi nhiều tài khoản.
-- **Bảng tin động**: Newsfeed vô hạn, upvote/downvote kèm danh sách người vote, bình luận có nhắc tên, lưu bài, chia sẻ/chuyển tiếp, chỉnh sửa và tạo bài mới (ảnh, video, YouTube/SoundCloud), thẻ xem trước cho link dán vào.
+- **Bảng tin động**: Newsfeed vô hạn, upvote/downvote kèm danh sách người vote, bình luận có nhắc tên, nhãn chờ kiểm duyệt cạnh tên tác giả, lưu bài, chia sẻ/chuyển tiếp, chỉnh sửa và tạo bài mới (ảnh, video, YouTube/SoundCloud), thẻ xem trước cho link dán vào.
 - **Stories & đa phương tiện**: Stories kiểu Instagram (xem, tạo kèm chữ/nhãn dán/nhạc, phản ứng emoji, trả lời, xem lượt xem, lưu trữ).
 - **Chat & thông báo**: Chat 1-1 và nhóm thời gian thực (Laravel Echo + Reverb), thả cảm xúc, trả lời, chuyển tiếp, thư viện ảnh/video, hình nền chat, link mời nhóm; số badge chưa đọc, thông báo đẩy Expo tích hợp backend.
 - **Diễn đàn & báo cáo**: Điều hướng Side Menu tới diễn đàn, danh mục, tin tức Đoàn, báo cáo vi phạm nhiều bước; màn hình Báo lỗi / Góp ý và lắc điện thoại để báo lỗi kèm ảnh chụp màn hình.

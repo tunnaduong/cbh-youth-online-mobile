@@ -69,7 +69,7 @@ export function resolveWebNotificationTarget(type, data) {
 
 function resolveContentWarningTarget(data) {
   const topicId = data.topic_id ?? data.topicId;
-  const commentId = data.comment_id ?? data.commentId;
+  const commentId = data.comment_id ?? data.commentId ?? data.reply_id ?? data.replyId ?? data.comment?.id;
   const conversationId = data.conversation_id ?? data.conversationId;
   const messageId = data.message_id ?? data.messageId;
   const storyId = data.story_id ?? data.storyId;
@@ -113,7 +113,7 @@ export function resolveNotificationTarget({ type, data, actor }) {
   const isAnonymous = isAnonymousNotificationActor(type, data, actor);
 
   const topicId = data.topic_id ?? data.topicId ?? data.post_id ?? data.postId;
-  const commentId = data.comment_id ?? data.commentId;
+  const commentId = data.comment_id ?? data.commentId ?? data.reply_id ?? data.replyId ?? data.comment?.id;
   const conversationId = data.conversation_id ?? data.conversationId;
   const storyId = data.story_id ?? data.storyId;
   const messageId =

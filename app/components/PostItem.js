@@ -1845,6 +1845,11 @@ const PostItem = ({
           style={{ fontWeight: "bold", color: theme.primary }}
           containerStyle={{ marginLeft: 8, flex: 1 }}
         >
+          {item?.moderation_status === "pending" && (
+            <Text style={{ color: theme.warning || "#b7791f", fontSize: 11, fontWeight: "600", flexShrink: 0 }} numberOfLines={1}>
+              {" · "}{t("post.pendingModerationLabel")}
+            </Text>
+          )}
           <Text style={{ color: theme.subText, flexShrink: 0 }} numberOfLines={1}>
             {" · "}{formatTime(item.created_at || item.time || item.created_at_human)}{item.is_edited ? ` (${t('post.edited')})` : ""}
           </Text>

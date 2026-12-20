@@ -148,7 +148,7 @@ const Comment = React.memo(React.forwardRef(
       ? new Set(comment.mentions.map((m) => m.username.toLowerCase()))
       : null;
     const replies = comment.replies ?? [];
-    const isHighlighted = highlightedCommentId === comment.id;
+    const isHighlighted = String(highlightedCommentId) === String(comment.id);
 
     const sharedProps = {
       commentRefs, highlightedCommentId, isDarkMode, theme, t, username,
@@ -210,7 +210,13 @@ const Comment = React.memo(React.forwardRef(
                   verifiedSize={15}
                   verifiedColor={theme.primary}
                   style={{ fontWeight: "bold", color: theme.primary }}
-                />
+                >
+                  {comment.moderation_status === "pending" && (
+                    <Text style={{ color: theme.warning || "#b7791f", fontSize: 11, fontWeight: "600", flexShrink: 0 }}>
+                      {" · "}{t("post.pendingModerationLabel")}
+                    </Text>
+                  )}
+                </UserNameRow>
               </Pressable>
               {comment.target_author && (
                 <Text style={{ fontSize: 12, color: theme.subText, marginBottom: 2 }}>
@@ -638,10 +644,6 @@ const PostScreen = ({ route, navigation }) => {
 
       if (highlightCommentId) {
         setHighlightedCommentId(highlightCommentId);
-        setTimeout(() => {
-          scrollToComment(highlightCommentId);
-          setTimeout(() => setHighlightedCommentId(null), 2500);
-        }, 600);
       }
     } catch (error) {
       if (isRequestCanceled(error) || controller.signal.aborted) return;
@@ -652,6 +654,29 @@ const PostScreen = ({ route, navigation }) => {
       }
     }
   };
+
+  // Notification navigation can reuse an existing PostScreen, or the comment
+  // rows can mount after the post request resolves. Retry after the comments
+  // render so the target ref exists before measuring its position.
+  useEffect(() => {
+    if (!highlightCommentId || comments.length === 0) return undefined;
+
+    setHighlightedCommentId(highlightCommentId);
+    let attempts = 0;
+    let highlightTimeout;
+    const interval = setInterval(() => {
+      attempts += 1;
+      if (scrollToComment(highlightCommentId) || attempts >= 12) {
+        clearInterval(interval);
+        highlightTimeout = setTimeout(() => setHighlightedCommentId(null), 2500);
+      }
+    }, 150);
+
+    return () => {
+      clearInterval(interval);
+      if (highlightTimeout) clearTimeout(highlightTimeout);
+    };
+  }, [comments, highlightCommentId]);
   // Mirror for stable callbacks (see commentsRef above) that need to trigger
   // a refetch without taking fetchData itself as a dependency.
   const fetchDataRef = useRef(fetchData);
@@ -727,7 +752,9 @@ const PostScreen = ({ route, navigation }) => {
         },
         () => console.log("Error measuring layout"),
       );
+      return true;
     }
+    return false;
   };
 
   const handleVote = React.useCallback(async (newVotes) => {
