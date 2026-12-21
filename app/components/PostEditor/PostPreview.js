@@ -25,18 +25,45 @@ let lastResult = { markdown: null, data: null };
 
 const localMarkdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 // Same embed whitelist the server keeps (YouTube / Vimeo / SoundCloud iframes).
-const IFRAME_RE = /<iframe[^>]+src="([^"]+)"[^>]*>[\s\S]*?<\/iframe>/gi;
-const ALLOWED_IFRAME = /^(https?:)?\/\/((www\.)?(youtube\.com|youtube-nocookie\.com|player\.vimeo\.com)|w\.soundcloud\.com)\//;
+const IFRAME_RE = /<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>[\s\S]*?<\/iframe>/gi;
+const ALLOWED_IFRAME_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+  "player.vimeo.com",
+  "w.soundcloud.com",
+]);
+
+const sanitizeIframeSrc = (rawSrc) => {
+  const trimmed = String(rawSrc || "").trim();
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (!ALLOWED_IFRAME_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
 
 const renderLocally = (markdown) => {
   // The server drops raw HTML from the body (keeping only the whitelisted
   // iframes, appended after it); do the same instead of showing it as text.
-  const withoutHtml = markdown.replace(IFRAME_RE, "").replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  const withoutHtml = markdown.replace(/<iframe\b[\s\S]*?<\/iframe>/gis, "").replace(/<\/?[a-zA-Z][^>]*>/g, "");
   let html = localMarkdown.render(withoutHtml);
-  (markdown.match(IFRAME_RE) || []).forEach((tag) => {
-    const src = /src="([^"]+)"/i.exec(tag)?.[1] || "";
-    if (ALLOWED_IFRAME.test(src)) html += tag;
-  });
+  let match;
+  IFRAME_RE.lastIndex = 0;
+  while ((match = IFRAME_RE.exec(markdown)) !== null) {
+    const safeSrc = sanitizeIframeSrc(match[1] || match[2] || "");
+    if (safeSrc) {
+      const escaped = safeSrc.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      html += `\n<iframe src="${escaped}"></iframe>`;
+    }
+  }
   return html;
 };
 

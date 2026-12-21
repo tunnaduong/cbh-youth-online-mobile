@@ -39,7 +39,7 @@ let activeFacebookAuthSession = false;
  *
  * Returns { promise, cancel } so callers can cancel early if promptAsync throws.
  */
-function waitForOAuthDeepLink(provider, timeoutMs = 8000) {
+function waitForOAuthDeepLink(provider, expectedState = null, timeoutMs = 8000) {
   let cancelFn = null;
 
   const promise = new Promise((resolve, reject) => {
@@ -87,6 +87,12 @@ function waitForOAuthDeepLink(provider, timeoutMs = 8000) {
           }
 
           if (code) {
+            if (expectedState && state !== expectedState) {
+              settled = true;
+              cleanup();
+              reject(new Error("OAuth state mismatch"));
+              return;
+            }
             settled = true;
             cleanup();
             resolve({ code, state });
@@ -181,7 +187,7 @@ export const loginWithGoogle = async () => {
     // Deep link listener as fallback — promptAsync returns "dismiss" on iOS
     // after the backend redirects back to the app scheme.
     const { promise: deepLinkPromise, cancel: cancelDeepLink } =
-      waitForOAuthDeepLink("google", 10000);
+      waitForOAuthDeepLink("google", request.state || null, 10000);
 
     let result;
     const promptStartTime = Date.now();
@@ -286,9 +292,9 @@ export const loginWithGoogle = async () => {
 };
 
 async function fetchGoogleUserInfo(accessToken) {
-  const response = await fetch(
-    `https://www.googleapis.com/oauth2/v2/userinfo?access_token=${accessToken}`
-  );
+  const response = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
   if (!response.ok) {
     throw new Error(i18n.t("auth.googleUserInfoError"));
   }
@@ -332,7 +338,7 @@ export const loginWithFacebook = async () => {
 
     // Deep link listener as fallback
     const { promise: deepLinkPromise, cancel: cancelDeepLink } =
-      waitForOAuthDeepLink("facebook", 10000);
+      waitForOAuthDeepLink("facebook", request.state || null, 10000);
 
     let result;
     const promptStartTime = Date.now();

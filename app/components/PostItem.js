@@ -138,7 +138,17 @@ export const YouTubeIframeRenderer = ({ tnode }) => {
   // already a complete, self-contained player page - unlike YouTube's embed
   // src, it doesn't need to be routed through a custom HTML wrapper/IFrame
   // Player API, so it's loaded directly as the WebView's `uri` source below.
-  const isSoundCloud = !!src && src.includes("w.soundcloud.com");
+  // Anchor strictly on hostname so attacker URLs containing "w.soundcloud.com"
+  // in query/path are rejected.
+  const isSoundCloud = useMemo(() => {
+    if (!src) return false;
+    try {
+      const parsed = new URL(src);
+      return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname.toLowerCase() === "w.soundcloud.com";
+    } catch {
+      return false;
+    }
+  }, [src]);
 
   const videoId = src && !isSoundCloud ? extractYouTubeId(src) : null;
   const { contentWidth } = useResponsiveLayout();
@@ -180,10 +190,9 @@ export const YouTubeIframeRenderer = ({ tnode }) => {
           domStorageEnabled
           allowsInlineMediaPlayback
           mediaPlaybackRequiresUserAction={false}
-          originWhitelist={["*"]}
-          mixedContentMode="always"
-          thirdPartyCookiesEnabled
-          sharedCookiesEnabled
+          originWhitelist={["https://w.soundcloud.com", "https://soundcloud.com", "https://*.soundcloud.com"]}
+          mixedContentMode="never"
+          allowUniversalAccessFromFileURLs={false}
           userAgent={MOBILE_USER_AGENT}
           onError={(syntheticEvent) => {
             console.log("[SoundCloudEmbed] WebView onError", syntheticEvent.nativeEvent);

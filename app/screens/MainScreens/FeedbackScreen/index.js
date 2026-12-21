@@ -139,6 +139,9 @@ export default function FeedbackScreen({ navigation, route }) {
   };
 
   const uploadImage = async (uri) => {
+    if (!userInfo?.id) {
+      throw new Error("Authentication required for image upload");
+    }
     const ext = (uri.split(".").pop() || "jpg").toLowerCase();
     const formData = new FormData();
     formData.append("uid", userInfo.id);
