@@ -39,8 +39,8 @@ const HEAVY_UPLOAD_TIMEOUT = 300000;
 
 
 // What "has the author changed anything?" is measured against.
-const makeSnapshot = ({ title, content, subforum, privacy, anonymous }) =>
-  JSON.stringify({ title, content, subforum, privacy, anonymous });
+const makeSnapshot = ({ title, content, subforum, privacy, anonymous, is_ai_generated }) =>
+  JSON.stringify({ title, content, subforum, privacy, anonymous, is_ai_generated: !!is_ai_generated });
 
 const CreatePostScreen = ({ navigation, route }) => {
   const { userInfo } = useContext(AuthContext);
@@ -81,6 +81,7 @@ const CreatePostScreen = ({ navigation, route }) => {
     view.find((v) => v.value === restoredDraft?.privacy) ?? view[0],
   );
   const [isAnonymous, setIsAnonymous] = useState(!!restoredDraft?.anonymous);
+  const [isAiGenerated, setIsAiGenerated] = useState(!!restoredDraft?.is_ai_generated);
   const [loading, setLoading] = useState(false);
   const [selectedImages, setSelectedImages] = useState([]);
   const [selectedDocuments, setSelectedDocuments] = useState([]);
@@ -103,6 +104,7 @@ const CreatePostScreen = ({ navigation, route }) => {
     subforum: selected?.value ?? pendingSubforumRef.current ?? null,
     privacy: viewSelected.value,
     anonymous: isAnonymous,
+    is_ai_generated: isAiGenerated,
   });
   // Whatever the composer opened with (empty, a restored draft, or a
   // pre-fill) is the baseline: only changes on top of it count.
@@ -116,10 +118,10 @@ const CreatePostScreen = ({ navigation, route }) => {
   // Latest values for the alert callbacks below (the guard's listener is
   // registered once, so it can't close over per-render values).
   const latestRef = useRef({});
-  latestRef.current = { title, postContent, selected, viewSelected, isAnonymous, attachmentCount, userId };
+  latestRef.current = { title, postContent, selected, viewSelected, isAnonymous, isAiGenerated, attachmentCount, userId };
 
   const saveDraftNow = () => {
-    const { title: ti, postContent: body, selected: cat, viewSelected: vis, isAnonymous: anon, userId: uid } =
+    const { title: ti, postContent: body, selected: cat, viewSelected: vis, isAnonymous: anon, isAiGenerated: aiGen, userId: uid } =
       latestRef.current;
     const draft = {
       title: ti,
@@ -127,6 +129,7 @@ const CreatePostScreen = ({ navigation, route }) => {
       subforum: cat?.value ?? pendingSubforumRef.current ?? null,
       privacy: vis.value,
       anonymous: anon,
+      is_ai_generated: aiGen,
     };
     if (isDraftEmpty(draft)) {
       clearPostDraft(uid);
@@ -194,12 +197,14 @@ const CreatePostScreen = ({ navigation, route }) => {
     setSelected(null);
     setViewSelected(view[0]);
     setIsAnonymous(false);
+    setIsAiGenerated(false);
     baselineRef.current = makeSnapshot({
       title: "",
       content: "",
       subforum: null,
       privacy: view[0].value,
       anonymous: false,
+      is_ai_generated: false,
     });
     setShowDraftBanner(false);
   };
@@ -543,6 +548,7 @@ const CreatePostScreen = ({ navigation, route }) => {
       visibility: 0,
       privacy,
       anonymous: isAnonymous,
+      is_ai_generated: isAiGenerated,
     };
 
     startUpload({
@@ -693,6 +699,7 @@ const CreatePostScreen = ({ navigation, route }) => {
               is_author: true,
               author: { ...author, ...response.data?.author },
               anonymous: response.data?.anonymous ?? draft.anonymous,
+              is_ai_generated: response.data?.is_ai_generated ?? draft.is_ai_generated,
                   },
                   ...prevPosts,
                 ]
@@ -765,6 +772,8 @@ const CreatePostScreen = ({ navigation, route }) => {
         onChangePrivacy={setViewSelected}
         anonymous={isAnonymous}
         onToggleAnonymous={setIsAnonymous}
+        aiGenerated={isAiGenerated}
+        onToggleAiGenerated={setIsAiGenerated}
         images={selectedImages}
         videos={selectedVideos}
         documents={selectedDocuments}

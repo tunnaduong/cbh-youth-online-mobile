@@ -56,6 +56,7 @@ const PostEditScreen = ({ navigation, route }) => {
   const [subforums, setSubforums] = useState([]);
   const { t } = useTranslation();
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [isAiGenerated, setIsAiGenerated] = useState(false);
   const [viewSelected, setViewSelected] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedImages, setSelectedImages] = useState([]);
@@ -116,6 +117,7 @@ const PostEditScreen = ({ navigation, route }) => {
         setTitle(post.title || "");
         editor.reset(post.description || post.content || "");
         setIsAnonymous(!!post.anonymous);
+        setIsAiGenerated(!!post.is_ai_generated);
 
         const initialPrivacy = post.privacy || (post.visibility === 1 ? "private" : "public");
         const matchingOption = viewOptions.find(v => v.value === initialPrivacy) || viewOptions[0];
@@ -470,6 +472,7 @@ const PostEditScreen = ({ navigation, route }) => {
       visibility: viewSelected?.value === "private" ? 1 : 0, // Fallback if needed
       privacy: viewSelected?.value,
       anonymous: isAnonymous,
+      is_ai_generated: isAiGenerated,
     };
 
     startUpload({
@@ -638,7 +641,7 @@ const PostEditScreen = ({ navigation, route }) => {
           const updatedPostData = response.data?.data || response.data;
           setFeed((prevPosts) =>
             prevPosts?.map((post) =>
-              post.id === postId ? { ...post, ...updatedPostData, is_mine: true, is_author: true, author: { ...post.author, ...author, ...updatedPostData?.author }, anonymous: updatedPostData?.anonymous ?? draft.anonymous } : post
+              post.id === postId ? { ...post, ...updatedPostData, is_mine: true, is_author: true, author: { ...post.author, ...author, ...updatedPostData?.author }, anonymous: updatedPostData?.anonymous ?? draft.anonymous, is_ai_generated: updatedPostData?.is_ai_generated ?? draft.is_ai_generated } : post
             ) ?? prevPosts
           );
         }
@@ -697,6 +700,8 @@ const PostEditScreen = ({ navigation, route }) => {
       onChangePrivacy={setViewSelected}
       // Shown, but can't be changed once the post exists.
       anonymous={isAnonymous}
+      aiGenerated={isAiGenerated}
+      onToggleAiGenerated={setIsAiGenerated}
       images={selectedImages}
       videos={selectedVideos}
       documents={selectedDocuments}

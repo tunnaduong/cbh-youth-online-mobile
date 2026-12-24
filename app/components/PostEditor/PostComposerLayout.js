@@ -108,6 +108,8 @@ export default function PostComposerLayout({
   anonymous,
   // Leave out to show the switch locked (a post can't change it once made).
   onToggleAnonymous,
+  aiGenerated,
+  onToggleAiGenerated,
   // Attachments: images are [{ uri }], videos [{ uri }], documents [{ name }]
   images = [],
   videos = [],
@@ -345,7 +347,6 @@ export default function PostComposerLayout({
                 isDarkMode={isDarkMode}
                 dimmed={!onToggleAnonymous}
                 wide
-                last
               >
                 <Switch
                   value={!!anonymous}
@@ -353,6 +354,25 @@ export default function PostComposerLayout({
                   disabled={!onToggleAnonymous}
                   trackColor={{ true: "#EC4899" }}
                   accessibilityLabel={t("createPost.anonymous")}
+                />
+              </SettingRow>
+              <SettingRow
+                icon="sparkles"
+                color="#8B5CF6"
+                title={t("createPost.aiGenerated")}
+                hint={t("createPost.aiGeneratedDesc")}
+                theme={theme}
+                isDarkMode={isDarkMode}
+                dimmed={!onToggleAiGenerated}
+                wide
+                last
+              >
+                <Switch
+                  value={!!aiGenerated}
+                  onValueChange={onToggleAiGenerated}
+                  disabled={!onToggleAiGenerated}
+                  trackColor={{ true: "#8B5CF6" }}
+                  accessibilityLabel={t("createPost.aiGenerated")}
                 />
               </SettingRow>
             </View>

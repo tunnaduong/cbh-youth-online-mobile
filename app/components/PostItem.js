@@ -1363,6 +1363,40 @@ const PostItem = ({
             </View>
           )}
 
+          {item?.is_ai_generated && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                alignSelf: "flex-start",
+                gap: 4,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: 999,
+                marginTop: single ? 0 : 8,
+                marginBottom: 4,
+                backgroundColor: isDarkMode ? "rgba(139, 92, 246, 0.18)" : "rgba(139, 92, 246, 0.1)",
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: isDarkMode ? "rgba(167, 139, 250, 0.35)" : "rgba(139, 92, 246, 0.25)",
+              }}
+            >
+              <Ionicons
+                name="sparkles-outline"
+                size={13}
+                color={isDarkMode ? "#C4B5FD" : "#6D28D9"}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "600",
+                  color: isDarkMode ? "#C4B5FD" : "#6D28D9",
+                }}
+              >
+                {t("post.aiGeneratedLabel")}
+              </Text>
+            </View>
+          )}
+
           <AiTranslateEffect
             isTranslating={isTranslating}
             isTranslated={isTranslated}
